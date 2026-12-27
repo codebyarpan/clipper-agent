@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built but not finished: it still needs one test clip on each platform.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook.
 
 ## What it is for
 

@@ -3,7 +3,7 @@
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
 **Working now:** the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
-**Not tried yet:** a post to a real account. Posting has only been tested against stand-ins for the platforms.
+**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins.
 **Not built yet:** finding new clips, narration and view counts.
 
 See [the plan](docs/PLAN.md) for what comes next.
