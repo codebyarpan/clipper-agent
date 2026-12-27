@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: draft, waiting for approval. Nothing is built yet. Written 27 December 2026.
+Status: direction agreed on 27 December 2026. Stage 1 is next.
 
 ## What it is for
 
@@ -16,16 +16,16 @@ One person supervises a set of clip accounts in a few minutes a day. The agent f
 4. Approved clips go out at each audience's evening time.
 5. The page shows views, problems, and which links to submit to which campaign.
 
-## Decisions this plan assumes
+## Decisions
 
-These are proposals. Change any of them before building starts.
+Rows marked **agreed** were chosen by the owner. The rest are proposals and can still change.
 
-| # | Question | Assumed answer | What changes if you disagree |
+| # | Question | Answer | What changes otherwise |
 |---|---|---|---|
-| 1 | What makes the 10 accounts different? | One streamer per account set: the same streamer on Instagram, YouTube and Facebook | Themed accounts (rage, funny, one game) need fewer streams, but fit single-streamer campaigns less neatly |
+| 1 | What makes the 10 accounts different? | **Agreed for now, may change.** One streamer per account set: the same streamer on Instagram, YouTube and Facebook | Themed accounts (rage, funny, one game) need fewer streams, but fit single-streamer campaigns less neatly. The code gives each account set a list of sources, so switching needs no rebuild |
 | 2 | Which platforms? | Instagram, YouTube, Facebook. No TikTok, because it is blocked in India | X could be added later as a fourth |
-| 3 | How fast to 10? | Built for 10 from the start, switched on as 3, then 6, then 10 | All at once means about 30 new accounts posting together, which looks more like spam |
-| 4 | Who approves? | You approve everything for two weeks. After that an account with few rejections can post by itself | Approving always is safer. Never approving is not recommended |
+| 3 | How fast to 10? | **Agreed.** Built for 10 from the start, switched on as 3, then 6, then 10 | All at once means about 30 new accounts posting together, which looks more like spam |
+| 4 | Who approves? | **Agreed.** You approve everything for two weeks. After that an account with few rejections can post by itself | Approving always is safer. Never approving is not recommended |
 | 5 | Narration? | A computer voice running on the Mac, one or two short lines that add context or a take | Your own voice is stronger, but takes your time every day |
 | 6 | How often? | One clip a day per account to start | More posts need more streams and more approvals |
 | 7 | Where does it run? | On your Mac | A rented server runs around the clock but costs money each month |
@@ -35,10 +35,11 @@ These are proposals. Change any of them before building starts.
 
 | Weak point | What we know | What the plan does |
 |---|---|---|
+| Finished clips never went up | An earlier attempt made 28 clips and mostly never posted them. The manual work stopped it, so reach is still untested | Queue, approval and posting are built first. Finding and editing new clips comes after |
 | Clip accounts are losing reach | Instagram [stopped recommending accounts that mostly repost](https://techcrunch.com/2026/04/30/instagram-restricts-reach-of-content-aggregators-in-new-crackdown/). YouTube Shorts [reportedly did the same](https://www.dexerto.com/youtube/youtube-cracks-down-on-clipping-channels-in-shorts-update-prioritizing-original-content-3415700/) | Every clip gets narration that adds something. Nobody can promise this is enough, so it is measured before scaling |
 | One ban can take everything | A YouTube termination [covers all of the owner's channels](https://support.google.com/youtube/answer/2802168), and the spam policy [names coordinated networks of channels](https://support.google.com/youtube/answer/2801973) | A clip is never posted twice on the same platform. Any warning on one account pauses all of that platform's accounts |
 | Copyright strikes | Clipping a streamer without permission risks strikes on every linked channel | An account can only be switched on with a campaign or written clip permission recorded against it |
-| 10 streamers is a lot of video | Past jobs took about 1 to 1.5 hours to download and transcribe a 4.5 to 7 hour stream. Ten a day could fill 10 to 15 hours | Read chat first, then transcribe only around the peaks. To be measured in stage 2 |
+| 10 streamers is a lot of video | Past jobs took about 1 to 1.5 hours to download and transcribe a 4.5 to 7 hour stream. Ten a day could fill 10 to 15 hours | Read chat first, then transcribe only around the peaks. To be measured in stage 4 |
 | Framing was manual | All 28 earlier clips had the face and gameplay areas set by hand | The agent looks at a few frames and sets the areas itself. Unsure ones are flagged for you |
 | The Mac may be asleep | Posting slots include 1:30am and 6:30am India time | Upload ahead where the platform can hold a scheduled post. A missed slot moves to the next free one and never bunches up |
 | Disk space | Earlier jobs used 240 to 660 MB each | Downloaded video is deleted a week after its clips are posted |
@@ -133,15 +134,17 @@ Each stage ends with something you can see. Tests are written first for each par
 
 | Stage | What gets built | Done when |
 |---|---|---|
-| 1. Core | Accounts, clip queue, schedule, the never-twice rule, the pause button | A made-up week for 10 streamers is scheduled with no duplicates or clashes |
-| 2. Find and pick | Watching, chat peaks, picking | One real stream goes in, and ranked clips come out with no manual step. Time per stream is measured |
-| 3. Edit | Framing, narration, checks | 10 finished clips that you would post as they are, or notes on why not |
-| 4. Page | Approve, reject, account status | You can clear a day's clips in about 10 minutes |
-| 5. Posting | One platform at a time: YouTube, then Instagram and Facebook | A test clip is posted to one of your accounts on each platform, with your OK each time |
+| 1. Queue and schedule | Accounts, clip queue, posting times, the never-twice rule, the pause button | The 28 finished clips are scheduled with no duplicates or clashes, and so is a made-up week for 10 streamers |
+| 2. Page | Approve, reject, account status | You can clear a day's clips in about 10 minutes |
+| 3. Posting | One platform at a time: YouTube, then Instagram and Facebook | A test clip is posted to one of your accounts on each platform, with your OK each time |
+| 4. Find and pick | Watching, chat peaks, picking | One real stream goes in, and ranked clips come out with no manual step. Time per stream is measured |
+| 5. Edit | Framing, narration, checks | 10 finished clips that you would post as they are, or notes on why not |
 | 6. Stats and learning | Daily views, warnings, link list for campaigns | The page matches what the apps show |
 | 7. First 3 streamers | Two weeks of real use | The go or stop decision below |
 
-You can create accounts while stages 1 to 4 are being built. Only the first three sets are needed.
+You can create accounts while stages 1 and 2 are being built. Only the first three sets are needed.
+
+Before an old clip is posted for real, check that its campaign is still open and that it passes the checks above.
 
 ## Go or stop
 
