@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from clipper_agent import accounts, clips, db, meta, schedule, web, youtube
+from clipper_agent import accounts, clips, db, keys, meta, schedule, web, youtube
 from tests.platforms import MemoryKeys
 from tests.test_poster import FakeSender
 from tests.test_web import Page
@@ -21,16 +21,16 @@ class World(Page):
 
 @pytest.fixture
 def world(tmp_path, platform):
-    keys = MemoryKeys()
-    yt = youtube.YouTube(keys, sign_in="https://accounts.google.com/x", token=f"{platform.url}/token", api=platform.url, wait=0)
-    mt = meta.Meta(keys, graph=platform.url, dialog="https://www.facebook.com/x", wait=0)
+    kept = MemoryKeys()
+    yt = youtube.YouTube(kept, sign_in="https://accounts.google.com/x", token=f"{platform.url}/token", api=platform.url, wait=0)
+    mt = meta.Meta(kept, graph=platform.url, dialog="https://www.facebook.com/x", wait=0)
     path = tmp_path / "p.db"
-    server = web.make_server(path, port=0, clock=lambda: NOW, keys=keys, youtube=yt, meta=mt)
+    server = web.make_server(path, port=0, clock=lambda: NOW, keys=kept, youtube=yt, meta=mt)
     senders = {p: FakeSender() for p in accounts.PLATFORMS}
     server.poster.senders = senders
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     w = World(server)
-    w.keys, w.senders, w.conn, w.platform = keys, senders, db.connect(path), platform
+    w.keys, w.senders, w.conn, w.platform = kept, senders, db.connect(path), platform
     s = accounts.add_set(w.conn, "A", ["a"], {"instagram": "a_clips", "youtube": "a_shorts", "facebook": "A Clips"}, "Campaign")
     accounts.switch_on(w.conn, s)
     f = tmp_path / "v.mp4"
@@ -198,3 +198,36 @@ def test_only_web_links_are_shown_as_links(world):
     world.conn.execute("UPDATE posts SET state = 'posted', url = 'javascript:alert(1)' WHERE platform = 'youtube'")
     world.conn.commit()
     assert "javascript:" not in world.html()
+
+
+def test_a_locked_keychain_is_explained(world, monkeypatch):
+    def locked(name, value):
+        raise keys.NotSaved("The Mac's Keychain did not save the key. Unlock it and try again.")
+    monkeypatch.setattr(world.keys, "put", locked)
+    world.press("/google-app", client="id", secret="x")
+    assert "Unlock it and try again" in world.html()
+
+
+def test_a_strange_answer_during_sign_in_is_explained(world):
+    world.keys.put("meta-app", {"id": "77", "secret": "s", "config": ""})
+    _, q = begin(world, "/sign-in/meta")
+    world.platform.on("GET", f"{V}/oauth/access_token", (200, {}))
+    r, _ = world.get(f"/signed-in/meta?state={q['state']}&code=c")
+    assert r.status == 303
+    assert "unexpected answer" in world.html()
+
+
+def test_the_schedule_keeps_running_after_a_surprise(world, monkeypatch):
+    turns = []
+
+    def tick(conn, now):
+        turns.append(now)
+        raise RuntimeError("surprise")
+    monkeypatch.setattr(world.server.poster, "tick", tick)
+    threading.Thread(target=world.server.run_schedule, args=(0.01,), daemon=True).start()
+    for _ in range(100):
+        if len(turns) > 1:
+            break
+        time.sleep(0.01)
+    assert len(turns) > 1
+    assert "The schedule hit a problem" in world.html()

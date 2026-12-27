@@ -6,6 +6,10 @@ import json
 import subprocess
 
 
+class NotSaved(RuntimeError):
+    """The Keychain refused, for example because it is locked."""
+
+
 class Keychain:
     def __init__(self, service: str = "clipper-agent"):
         self.service = service
@@ -23,7 +27,7 @@ class Keychain:
         # Typed into the tool rather than passed to it, because other programs can read a command line.
         self._run(["-i"], f'add-generic-password -U -s "{self.service}" -a "{name}" -w "{secret}"\n')
         if self.get(name) != value:
-            raise RuntimeError("The Mac's Keychain did not save the key. Unlock it and try again.")
+            raise NotSaved("The Mac's Keychain did not save the key. Unlock it and try again.")
 
     def remove(self, name: str) -> None:
         self._run(["delete-generic-password", "-s", self.service, "-a", name])

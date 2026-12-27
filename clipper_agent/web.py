@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from . import accounts, clips, db, posting, schedule
 from . import youtube as youtube_words
-from .keys import Keychain
+from .keys import Keychain, NotSaved
 from .meta import Meta
 from .youtube import YouTube
 
@@ -24,7 +24,7 @@ HOME = ZoneInfo("Asia/Kolkata")
 SHOWN_AT_ONCE = 12
 NAMES = {"instagram": "Instagram", "youtube": "YouTube", "facebook": "Facebook"}
 FLAG_TEXT = {"slur": "Contains a slur. Listen before you approve."}
-REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, posting.NotPosted, ValueError)
+REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, posting.NotPosted, NotSaved, ValueError)
 SIGN_IN_MINUTES = 15
 
 STYLE = """
@@ -204,7 +204,7 @@ class View:
     def account_table(self, sets: list[dict]) -> str:
         rows = ""
         for s in sets:
-            switch = self.button("/switch-off", "Switch off set", id=s["id"]) if s["on"] else '<span class="soft">Off</span>'
+            switch = self.button("/switch-off", "Switch off set", id=s["id"]) if s["on"] else '<br><span class="soft">Switched off</span>'
             first = (f'<td class="wide" rowspan="{max(1, len(s["accounts"]))}"><b>{escape(s["name"])}</b><br>'
                      f'<span class="soft">{escape(s["permission"] or "No permission recorded")}</span>{switch}</td>')
             if not s["accounts"]:
@@ -338,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.message = self.server.signed_in(conn, back[1], asked)
                 except REFUSED as e:
                     self.server.message = str(e)
+                except (KeyError, IndexError, TypeError):
+                    self.server.message = "The sign-in gave an unexpected answer. Try it again."
                 return self._send(303, Location="/")
             if test:
                 try:
@@ -525,8 +527,8 @@ class Server(ThreadingHTTPServer):
             try:
                 with self.one_at_a_time:
                     self.poster.tick(conn, self.clock())
-            except sqlite3.Error:
-                pass  # try again next minute
+            except Exception as e:  # one bad minute must not end the schedule
+                self.message = f"The schedule hit a problem ({type(e).__name__}). It tries again every minute."
             finally:
                 conn.close()
             time.sleep(every)

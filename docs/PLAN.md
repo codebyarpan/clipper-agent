@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is next.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built but not finished: it still needs one test clip on each platform.
 
 ## What it is for
 

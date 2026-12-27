@@ -2,8 +2,9 @@
 
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
-**Working now:** the clip queue, the posting schedule and the approval page.
-**Not yet:** posting, finding new clips, narration and view counts. Nothing is sent to any platform.
+**Working now:** the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
+**Not tried yet:** a post to a real account. Posting has only been tested against stand-ins for the platforms.
+**Not built yet:** finding new clips, narration and view counts.
 
 See [the plan](docs/PLAN.md) for what comes next.
 
@@ -17,13 +18,15 @@ uv run python -m clipper_agent page
 
 Then open http://localhost:8420. It can only be opened on the same Mac.
 
+To connect your accounts, follow [the setup guide](docs/SETUP.md). Nothing is posted until you sign in, send a test clip and turn on scheduled posting for that account.
+
 Bring in clips that stream-clipper has already finished:
 
 ```bash
 uv run python -m clipper_agent import ~/stream-clipper/jobs/JOB --set "Streamer name"
 ```
 
-Your accounts, clips and choices are kept in `data/`, which never goes to GitHub.
+Your accounts, clips and choices are kept in `data/`, which never goes to GitHub. Access keys are kept in the Mac's Keychain.
 
 ## Tests
 
