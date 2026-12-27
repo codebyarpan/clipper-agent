@@ -47,3 +47,9 @@ def test_a_long_title_wraps_and_stays_on_screen_the_whole_time():
 def test_narration_is_shown_in_its_own_style():
     [n] = lines(captions.write("T", [], [(0.2, 3.1, "Watch his face.")], 5, 960, 1500), "Voice")
     assert "0:00:00.20,0:00:03.10" in n and n.endswith("Watch his face.")
+
+
+def test_words_move_when_the_layout_changes():
+    ass = captions.write("T", words("one two") + words("three", start=6), [(5, 7, "voice")], 10, 960, 1500, [(4, 300, 1100)])
+    assert ["(540,960)" in x for x in lines(ass, "Title")] == [True, False] and "0:00:04.00" in lines(ass, "Title")[1]
+    assert ["(540,1500)" in x for x in lines(ass, "Said")] == [True, True, False] and "(540,1100)" in lines(ass, "Voice")[0]

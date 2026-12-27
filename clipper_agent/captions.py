@@ -57,8 +57,17 @@ def _groups(words: list[Word]) -> list[list[Word]]:
     return out
 
 
-def write(title: str, words: list[Word], voice: list[tuple[float, float, str]], seconds: float, title_y: int, words_y: int) -> str:
-    out = HEAD + _line("Title", 0, seconds, title_y, r"\N".join(textwrap.wrap(_plain(title), TITLE_WIDTH)[:3]))
+def write(title: str, words: list[Word], voice: list[tuple[float, float, str]], seconds: float, title_y: int, words_y: int,
+          moves: list[tuple[float, int, int]] = ()) -> str:
+    """`moves` are later times at which the title and the words go to another height."""
+    spots = [(0, title_y, words_y), *moves]
+
+    def low(t: float) -> int:
+        return next(y for start, _, y in reversed(spots) if start <= max(0, t))
+    out = HEAD
+    for n, (start, y, _) in enumerate(spots):
+        end = spots[n + 1][0] if n + 1 < len(spots) else seconds
+        out += _line("Title", start, end, y, r"\N".join(textwrap.wrap(_plain(title), TITLE_WIDTH)[:3]))
     words = [Word(w.start, w.end, _plain(w.text)) for w in words if _plain(w.text)]
     groups = _groups(words)
     for n, g in enumerate(groups):
@@ -67,7 +76,7 @@ def write(title: str, words: list[Word], voice: list[tuple[float, float, str]], 
             end = g[i + 1].start if i + 1 < len(g) else min(after, w.end + 0.4)
             if end > w.start:
                 text = " ".join(f"{LIT}{x.text}{PLAIN}" if x is w else x.text for x in g)
-                out += _line("Said", w.start, end, words_y, text)
+                out += _line("Said", w.start, end, low(g[0].start), text)
     for start, end, text in voice:
-        out += _line("Voice", start, end, words_y, r"\N".join(textwrap.wrap(_plain(text), 30)))
+        out += _line("Voice", start, end, low(start), r"\N".join(textwrap.wrap(_plain(text), 30)))
     return out

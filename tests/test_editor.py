@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from clipper_agent import accounts, clips, editor, finder
-from clipper_agent.director import Plan
+from clipper_agent.director import UNSURE, Plan
 from clipper_agent.framing import Box, Frame
 from clipper_agent.media import Line, Word
 from clipper_agent.render import Made
@@ -15,6 +15,7 @@ from clipper_agent.twitch import Stream
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
 FRAME = Frame((Box(0, 0, 960, 1080, 5, 5), Box(960, 0, 960, 1080, 5, 5)), True)
+OTHER = Frame((Box(0, 0, 1920, 1080, 5, 5),), True)
 
 
 class Stand:
@@ -22,7 +23,7 @@ class Stand:
     def __init__(self):
         self.calls, self.broken, self.plan = [], {}, Plan(FRAME, "New title", "Before it.", "After it.", "A line #irl", [])
         self.voice, self.made, self.size, self.changes = [2.0, 3.0], {}, (1920, 1080), []
-        self.lasts = 43.0
+        self.lasts, self.scenes = 43.0, []
 
     def _step(self, name, *what):
         self.calls.append((name, *what))
@@ -63,6 +64,10 @@ class Stand:
     def direct(self, title, channel, why, said, frames, width, height, voice):
         self._step("direct", [x.text for x in said], voice)
         return self.plan if voice else Plan(FRAME, "New title", "", "", "A line #irl", [])
+
+    def reframe(self, pictures, count, width, height):
+        self._step("reframe", count)
+        return self.scenes
 
     def speak(self, lines, folder):
         self._step("speak", *lines)
@@ -124,12 +129,33 @@ def test_the_narration_plays_beside_the_moment_and_never_over_it(conn, edit, mom
     assert cut.quiet_until == pytest.approx(opens) and cut.quiet_from == pytest.approx(closes)
 
 
-def test_the_last_good_picture_is_held_from_where_the_layout_changes(conn, edit, moment, stand):
-    stand.plan, stand.changes = replace(stand.plan, steady=(True, False)), [4, 20, 35.0]
+def test_each_part_gets_its_own_framing_when_the_layout_changes(conn, edit, moment, stand):
+    stand.changes = [20.0, 20.4, 35.0, 42.5]  # a change can take a moment, and the last one is too near the end to matter
+    stand.scenes = [FRAME, OTHER, FRAME]
+    stand.plan = replace(stand.plan, steady=(True, False), notes=[UNSURE, "Mind this"])
     finder.approve(conn, moment)
     edit.work(conn, NOW)
-    [(_, cut, _, _, _)] = [c for c in stand.calls if c[0] == "render"]
-    assert cut.good_from == 0 and cut.good_until == pytest.approx(35.0 - 0.2 - cut.start)  # not the change in the middle
+    [(_, cut, _, plan, _)] = [c for c in stand.calls if c[0] == "render"]
+    assert plan.scenes == ((0, FRAME), (20.4, OTHER), (35.0, FRAME))
+    assert (cut.good_from, cut.good_until) == (0, None)  # nothing has to be held
+    assert clips.waiting(conn)[0]["notes"] == ["Mind this"]
+    assert ("reframe", 3) in stand.calls and len(stand.times) == 6 and 20.4 < stand.times[2] < stand.times[3] < 35
+
+
+def test_a_part_with_the_same_framing_is_not_a_new_part(conn, edit, moment, stand):
+    nearly = Frame(tuple(replace(b, x=b.x + 4) for b in FRAME.boxes), True)
+    stand.changes, stand.scenes = [20.0], [FRAME, nearly]
+    finder.approve(conn, moment)
+    edit.work(conn, NOW)
+    [(_, _, _, plan, _)] = [c for c in stand.calls if c[0] == "render"]
+    assert plan.scenes == () and plan.frame == FRAME
+
+
+def test_an_unsure_part_is_pointed_out(conn, edit, moment, stand):
+    stand.changes, stand.scenes = [20.0], [FRAME, replace(OTHER, sure=False)]
+    finder.approve(conn, moment)
+    edit.work(conn, NOW)
+    assert clips.waiting(conn)[0]["notes"] == [UNSURE]
 
 
 def test_a_layout_that_differs_without_a_clear_change_is_held_at_the_edge(conn, edit, moment, stand):
@@ -245,6 +271,8 @@ def test_the_owner_can_change_the_words_and_framing_and_have_it_made_again(conn,
     finder.approve(conn, moment)
     edit.work(conn, NOW)
     [before] = clips.waiting(conn)
+    conn.execute("UPDATE moments SET plan = ?", (replace(stand.plan, scenes=((0, FRAME), (9, OTHER))).dump(),))
+    conn.commit()
     editor.change(conn, before["id"], title="Mine", opening="", closing="After it.", whole=True)
     assert clips.waiting(conn) == []  # hidden until the new one is ready
     edit.work(conn, NOW)
@@ -252,7 +280,7 @@ def test_the_owner_can_change_the_words_and_framing_and_have_it_made_again(conn,
     assert (after["id"], after["title"], after["caption"]) == (before["id"], "Mine", before["caption"])
     assert after["path"] != before["path"] and not Path(before["path"]).exists()
     (_, _, _, plan, voices) = [c for c in stand.calls if c[0] == "render"][-1]
-    assert len(plan.frame.boxes) == 1 and [v.text for v in voices] == ["After it."]
+    assert len(plan.frame.boxes) == 1 and plan.scenes == () and [v.text for v in voices] == ["After it."]
     assert len([c for c in stand.calls if c[0] in ("section", "direct", "speech")]) == 3
 
 

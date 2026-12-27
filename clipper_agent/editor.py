@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import accounts, checks, clips, framing
-from .director import Director, Plan
+from .director import UNSURE, Director, Plan
 from .media import Line, Media, Word
 from .render import Cut, Made, Render, Voice
 from .speaker import Speaker
@@ -22,6 +22,7 @@ WAIT = timedelta(minutes=15)
 LEAD, TAIL = 7, 6           # seconds fetched before and after the moment, for the narrator to speak over
 BEFORE, AFTER = 0.15, 0.25  # a breath around each spoken line
 STILLS = 4
+SHORTEST_PART, MOST_PARTS = 1.5, 8  # when the layout changes during a moment
 
 
 class CheckFailed(ToolFailed):
@@ -71,7 +72,7 @@ def change(conn: sqlite3.Connection, clip_id: int, title: str, opening: str, clo
         raise ValueError("The clip needs a title.")
     plan = replace(Plan.load(m["plan"]), title=title, opening=opening, closing=closing)
     if whole:
-        plan = replace(plan, frame=framing.Frame((), True))  # filled in once the size of the video is known
+        plan = replace(plan, frame=framing.Frame((), True), scenes=())  # filled in once the size of the video is known
     with conn:
         conn.execute("UPDATE moments SET edit = 'waiting', edit_tries = 0, edit_after = NULL, edit_note = NULL, old_plan = plan, plan = ? "
                      "WHERE id = ?", (plan.dump(), m["id"]))
@@ -149,12 +150,13 @@ class Editor:
                 times = [min(t, there - 0.3) for t in times]
                 stills = self.media.stills(raw, times, folder)
                 plan = self.director.direct(m["title"], s["channel"], m["why"], said, stills, width, height, rules["voice"])
+                plan = self._parts(raw, plan, there, folder, width, height)
                 plan = replace(plan, caption=self._tagged(plan.caption, rules["tags"]))
             with conn:
                 conn.execute("UPDATE moments SET plan = ? WHERE id = ?", (plan.dump(), m["id"]))
             step("Recording the narration")
             cut, voices = self._narrate(plan, opens, closes, there, rules["longest"], folder)
-            cut = self._held(raw, plan, cut, opens, closes)
+            cut = self._held(plan, cut)
             words = [Word(round(w.start - cut.start, 2), round(w.end - cut.start, 2), w.text) for x in said for w in x.words
                      if w.start >= opens - 0.2 and w.end <= closes + 0.3]
             step("Making the clip")
@@ -198,18 +200,36 @@ class Editor:
                 voices.append(Voice(path, closes - start + AFTER, seconds, plan.closing))
         return Cut(start, end, opens - start, closes - start), voices
 
-    def _held(self, raw: Path, plan: Plan, cut: Cut, opens: float, closes: float) -> Cut:
-        """If the layout is different beside the moment, find where it changed and keep the last good picture there."""
+    def _parts(self, raw: Path, plan: Plan, there: float, folder: Path, width: int, height: int) -> Plan:
+        """Separate boxes can move during a moment. Then every part gets its own framing."""
         if len(plan.frame.boxes) == 1:
-            return cut  # one camera: a swing of the camera is not a change of layout
-        edge = (closes - opens) / STILLS / 2  # Claude saw that the framing fits between the first and last middle frame
-        if not plan.steady[0]:
-            changed = self.media.jumps(raw, cut.start, opens + edge)
-            cut = replace(cut, good_from=max(0, changed[-1] + 0.2 - cut.start) if changed else cut.quiet_until)
-        if not plan.steady[1]:
-            changed = self.media.jumps(raw, closes - edge, cut.end)
-            cut = replace(cut, good_until=changed[0] - 0.2 - cut.start if changed else cut.quiet_from)
-        return cut
+            return plan  # one camera: a swing of the camera is not a change of layout
+        starts = [0.0]
+        for t in self.media.jumps(raw, 0, there):
+            if t - starts[-1] >= SHORTEST_PART:
+                starts.append(t)
+            elif len(starts) > 1:
+                starts[-1] = t  # still changing
+        if there - starts[-1] < SHORTEST_PART:
+            starts.pop()
+        if not 2 <= len(starts) <= MOST_PARTS:
+            return plan
+        times = [a + (b - a) * share for a, b in zip(starts, [*starts[1:], there]) for share in (0.3, 0.7)]
+        frames = self.director.reframe(self.media.stills(raw, times, folder), len(starts), width, height)
+        scenes = [(starts[0], frames[0])]
+        for at, f in zip(starts[1:], frames[1:]):
+            if not framing.same(scenes[-1][1], f, width):
+                scenes.append((at, f))
+        notes = [n for n in plan.notes if n != UNSURE]
+        return replace(plan, frame=frames[0], scenes=tuple(scenes) if len(scenes) > 1 else (), steady=(True, True),
+                       notes=notes if all(f.sure for f in frames) else [UNSURE, *notes])
+
+    @staticmethod
+    def _held(plan: Plan, cut: Cut) -> Cut:
+        """Where the framing does not fit just before or after the moment, keep the nearest good picture."""
+        if len(plan.frame.boxes) == 1:
+            return cut
+        return replace(cut, good_from=0 if plan.steady[0] else cut.quiet_until, good_until=None if plan.steady[1] else cut.quiet_from)
 
     def _free(self, moment_id: int) -> Path:
         folder, n = self.folder / "clips", 1

@@ -1,6 +1,7 @@
 """Turns a wide picture into a tall one: two panels stacked, or one box shown whole over a blurred copy of itself."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 WIDE, TALL = 1080, 1920
@@ -92,8 +93,18 @@ def places(f: Frame) -> tuple[int, int]:
     return max(250, edge - 170), min(1560, TALL - edge + 130)
 
 
-def graph(f: Frame) -> str:
-    """The ffmpeg steps from [wide] to [tall]."""
+def same(a: Frame, b: Frame, width: int) -> bool:
+    """Close enough that switching between them would only look like a small jump."""
+    return len(a.boxes) == len(b.boxes) and all(abs(getattr(p, k) - getattr(q, k)) <= width * 0.02
+                                               for p, q in zip(a.boxes, b.boxes) for k in ("x", "y", "w", "h"))
+
+
+def graph(f: Frame, tag: str = "") -> str:
+    """The ffmpeg steps from [wide] to [tall]. A tag keeps the names of several parts in one command apart."""
+    return re.sub(r"\[(\w+)\]", rf"[\g<1>{tag}]", _steps(f))
+
+
+def _steps(f: Frame) -> str:
     if len(f.boxes) == 2:
         parts = []
         for n, (b, h) in enumerate(zip(f.boxes, heights(f))):

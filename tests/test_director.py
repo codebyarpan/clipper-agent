@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -64,3 +65,27 @@ def test_a_missing_title_keeps_the_old_one_and_long_words_are_refused():
 def test_a_plan_can_be_put_away_and_taken_out_again():
     p = direct()
     assert director.Plan.load(p.dump()) == p
+
+
+def test_a_plan_with_parts_can_be_put_away_and_taken_out_again():
+    p = replace(direct(), scenes=((0, direct().frame), (9.5, direct().frame)))
+    assert director.Plan.load(p.dump()) == p
+
+
+def reframe(scenes, count=2, seen=None):
+    def run(name, *args, stdin="", **kw):
+        if seen is not None:
+            seen.append(json.loads(stdin)["message"]["content"][-1]["text"])
+        return json.dumps({"type": "result", "structured_output": {"scenes": scenes}})
+    return director.Director(run=run).reframe([], count, 1920, 1080)
+
+
+def test_every_part_is_framed():
+    seen, stack = [], {**GOOD, "layout": "stack", "top": [0, 0, 640, 720], "bottom": [640, 0, 640, 720]}
+    a, b = reframe([stack, GOOD], seen=seen)
+    assert (len(a.boxes), len(b.boxes)) == (2, 1) and "Scene 2: pictures 3 and 4" in seen[0]
+
+
+def test_an_answer_with_a_part_missing_means_try_again():
+    with pytest.raises(ToolFailed, match="Claude"):
+        reframe([GOOD])

@@ -50,11 +50,19 @@ class Render:
         self.run = run
 
     def render(self, raw: Path, cut: Cut, words: list[Word], plan: Plan, voices: list[Voice], to: Path) -> Made:
-        length, (title_y, words_y) = cut.end - cut.start, framing.places(plan.frame)
+        length = cut.end - cut.start
+        parts = [(max(0, at - cut.start), f) for (at, f), (after, _) in zip(plan.scenes, [*plan.scenes[1:], (cut.end, None)])
+                 if after > cut.start + 0.1 and at < cut.end - 0.1] or [(0, plan.frame)]
+        (_, title_y, words_y), *moves = [(at, *framing.places(f)) for at, f in parts]
         spoken = [(v.start, v.start + v.seconds, v.text) for v in voices]
         first, last = cut.good_from, length if cut.good_until is None else min(length, cut.good_until)
         held = (f"[0:v]fps=30,trim={first:.3f}:{last:.3f},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={first:.3f}:"
-                f"stop_mode=clone:stop_duration={length - last:.3f}[wide];")
+                f"stop_mode=clone:stop_duration={length - last:.3f}[full];[full]split={len(parts)}"
+                + "".join(f"[full{n}]" for n in range(len(parts))) + ";")
+        for n, (at, f) in enumerate(parts):
+            end = parts[n + 1][0] if n + 1 < len(parts) else length + 1
+            held += f"[full{n}]trim={at:.3f}:{end:.3f},setpts=PTS-STARTPTS[wide{n}];{framing.graph(f, str(n))};"
+        held += "".join(f"[tall{n}]" for n in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=0[tall]"
         sound = [f"[0:a]aresample=48000,aformat=channel_layouts=stereo,"
                  f"volume='if(lt(t,{cut.quiet_until:.2f})+gt(t,{cut.quiet_from:.2f}),{QUIET},1)':eval=frame[s0]"]
         for n, v in enumerate(voices, 1):
@@ -63,11 +71,11 @@ class Render:
         sound.append(f"{mixed}amix=inputs={len(voices) + 1}:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
                      "aresample=48000,volumedetect[sound]")
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "words.ass").write_text(captions.write(plan.title, words, spoken, length, title_y, words_y), encoding="utf-8")
+            (Path(folder) / "words.ass").write_text(captions.write(plan.title, words, spoken, length, title_y, words_y, moves), encoding="utf-8")
             said = self.run(
                 "ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-y", "-ss", f"{cut.start:.3f}", "-t", f"{length:.3f}", "-i", str(raw),
                 *(x for v in voices for x in ("-i", str(v.path))), "-filter_complex",
-                f"{held}{framing.graph(plan.frame)};[tall]blackdetect=d=1:pix_th=0.08,freezedetect=n=-50dB:d=4,ass=words.ass[picture];"
+                f"{held};[tall]blackdetect=d=1:pix_th=0.08,freezedetect=n=-50dB:d=4,ass=words.ass[picture];"
                 + ";".join(sound), "-map", "[picture]", "-map", "[sound]", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(to),
                 timeout=900, cwd=Path(folder), both=True)

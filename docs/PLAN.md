@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish. Stage 5, edit, is built and has made 11 trial clips from video already on the Mac. It has not yet fetched full-quality video from Twitch.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish. Stage 5, edit, is built and has made 2 clips from full-quality Twitch video, after 11 trial clips from video already on the Mac.
 
 ## What it is for
 
@@ -152,7 +152,7 @@ Before an old clip is posted for real, check that its campaign is still open and
 
 - **Good:** calls and reactions with separate webcam boxes. Two panels fill the whole screen, and the narration is clear and never covers the moment.
 - **Weaker:** one camera filming a room. The picture fills only a third of the screen, because the people are spread across it.
-- **Weaker:** a layout that changes in the middle of a moment. One framing is used for the whole clip, so part of it looks wrong. The clip is marked "Not sure about the framing", and it can be made again with the whole picture.
+- **Fixed after the trial:** a layout that changes in the middle of a moment. Clipper now times each change, and Claude frames each part separately. One real clip has four layouts and stays correct.
 - **Watch for:** Claude can misread who is being talked about. Read the title and narration before you approve.
 - **Slurs:** covered in the captions, but still heard. These clips carry a warning.
 

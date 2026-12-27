@@ -3,7 +3,7 @@
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
 **Working now:** finding moments in finished Twitch streams, editing the ones you approve into vertical clips with captions and a short narration, the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
-**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions. Editing has made 11 trial clips from saved video, but has not yet fetched full-quality video from Twitch.
+**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions. Editing has made 2 clips from full-quality Twitch video, and 11 trial clips from saved video.
 **Not built yet:** view counts, and learning from which clips do well.
 
 See [the plan](docs/PLAN.md) for what comes next.
@@ -73,7 +73,7 @@ When you approve a moment on the page:
 
 1. That part of the stream is fetched in full quality. The page says about how big it is.
 2. Speech becomes timed captions. Slurs are covered in the captions, but not in the sound.
-3. Claude looks at six frames and the words. It chooses the framing, the title, a line spoken before the moment and one after. It also lists anything you should worry about.
+3. Claude looks at six frames and the words. It chooses the framing, the title, a line spoken before the moment and one after. It also lists anything you should worry about. If the boxes on screen move during the moment, it frames each part separately.
 4. The clip is made and measured. A clip that is black, silent or the wrong shape never reaches you as finished. A picture that stands still, a word the campaign avoids or unsure framing is shown as a warning.
 5. It waits under Finished clips to approve. **Change the video** lets you rewrite the title or narration, or show the whole picture, and make it again.
 

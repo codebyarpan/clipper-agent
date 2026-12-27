@@ -51,6 +51,19 @@ def test_the_picture_is_held_where_the_layout_is_different(raw, tmp_path):
 
 
 @needs_ffmpeg
+def test_each_part_is_shown_with_its_own_framing(raw, tmp_path):
+    """The left half is black for the first part, the right half for the second. The right framing never shows either."""
+    odd = tmp_path / "odd.mp4"
+    tools.run("ffmpeg", "-v", "error", "-i", str(raw), "-vf", "drawbox=w=320:c=black:t=fill:enable='lt(t,2.5)',"
+              "drawbox=x=320:w=320:c=black:t=fill:enable='gte(t,2.5)'", "-preset", "ultrafast", str(odd))
+    left, right = Frame((Box(0, 0, 320, 360, 1, 1),), True), Frame((Box(320, 0, 320, 360, 330, 1),), True)
+    cut = render.Cut(0.5, 5, 0, 4.5)
+    good = render.Render().render(odd, cut, [], Plan(right, "T", "", "", "", scenes=((0, right), (2.5, left))), [], tmp_path / "a.mp4")
+    bad = render.Render().render(odd, cut, [], Plan(left, "T", "", "", "", scenes=((0, left), (2.5, right))), [], tmp_path / "b.mp4")
+    assert good.black == 0 and bad.black > 3 and abs(good.seconds - 4.5) < 0.2
+
+
+@needs_ffmpeg
 def test_a_sudden_change_of_picture_is_timed(raw, tmp_path):
     odd = tmp_path / "odd.mp4"
     tools.run("ffmpeg", "-v", "error", "-i", str(raw), "-vf", "negate=enable='gt(t,3)'", "-preset", "ultrafast", str(odd))
