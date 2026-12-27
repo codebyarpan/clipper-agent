@@ -1,0 +1,23 @@
+# secrets and account tokens never go to GitHub
+.env
+.env.*
+*.token
+*token*.json
+client_secret*.json
+credentials*.json
+
+# local data: accounts, clips, stats
+*.db
+*.db-*
+data/
+jobs/
+*.mp4
+*.mov
+*.m4a
+*.wav
+
+# machine files
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

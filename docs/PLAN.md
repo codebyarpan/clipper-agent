@@ -1,0 +1,167 @@
+# Clipper agent: plan
+
+Status: draft, waiting for approval. Nothing is built yet. Written 27 December 2026.
+
+## What it is for
+
+One person supervises a set of clip accounts in a few minutes a day. The agent finds the moments, edits them, posts them and reports back. The person joins campaigns, approves clips and watches one page.
+
+**It has failed if** it needs daily manual work, if it gets accounts terminated, or if it posts a lot of clips that nobody watches.
+
+## A normal day
+
+1. Overnight, the agent notices that a followed streamer has finished a stream.
+2. It finds the moments where chat exploded, picks the best ones, frames them, adds captions and a short narration.
+3. In the morning about 10 clips are waiting on the page. You watch each one and press Approve or Reject.
+4. Approved clips go out at each audience's evening time.
+5. The page shows views, problems, and which links to submit to which campaign.
+
+## Decisions this plan assumes
+
+These are proposals. Change any of them before building starts.
+
+| # | Question | Assumed answer | What changes if you disagree |
+|---|---|---|---|
+| 1 | What makes the 10 accounts different? | One streamer per account set: the same streamer on Instagram, YouTube and Facebook | Themed accounts (rage, funny, one game) need fewer streams, but fit single-streamer campaigns less neatly |
+| 2 | Which platforms? | Instagram, YouTube, Facebook. No TikTok, because it is blocked in India | X could be added later as a fourth |
+| 3 | How fast to 10? | Built for 10 from the start, switched on as 3, then 6, then 10 | All at once means about 30 new accounts posting together, which looks more like spam |
+| 4 | Who approves? | You approve everything for two weeks. After that an account with few rejections can post by itself | Approving always is safer. Never approving is not recommended |
+| 5 | Narration? | A computer voice running on the Mac, one or two short lines that add context or a take | Your own voice is stronger, but takes your time every day |
+| 6 | How often? | One clip a day per account to start | More posts need more streams and more approvals |
+| 7 | Where does it run? | On your Mac | A rented server runs around the clock but costs money each month |
+| 8 | Is this repo public? | It should become private before any code is added | See "Licence" below |
+
+## Questioning the idea
+
+| Weak point | What we know | What the plan does |
+|---|---|---|
+| Clip accounts are losing reach | Instagram [stopped recommending accounts that mostly repost](https://techcrunch.com/2026/04/30/instagram-restricts-reach-of-content-aggregators-in-new-crackdown/). YouTube Shorts [reportedly did the same](https://www.dexerto.com/youtube/youtube-cracks-down-on-clipping-channels-in-shorts-update-prioritizing-original-content-3415700/) | Every clip gets narration that adds something. Nobody can promise this is enough, so it is measured before scaling |
+| One ban can take everything | A YouTube termination [covers all of the owner's channels](https://support.google.com/youtube/answer/2802168), and the spam policy [names coordinated networks of channels](https://support.google.com/youtube/answer/2801973) | A clip is never posted twice on the same platform. Any warning on one account pauses all of that platform's accounts |
+| Copyright strikes | Clipping a streamer without permission risks strikes on every linked channel | An account can only be switched on with a campaign or written clip permission recorded against it |
+| 10 streamers is a lot of video | Past jobs took about 1 to 1.5 hours to download and transcribe a 4.5 to 7 hour stream. Ten a day could fill 10 to 15 hours | Read chat first, then transcribe only around the peaks. To be measured in stage 2 |
+| Framing was manual | All 28 earlier clips had the face and gameplay areas set by hand | The agent looks at a few frames and sets the areas itself. Unsure ones are flagged for you |
+| The Mac may be asleep | Posting slots include 1:30am and 6:30am India time | Upload ahead where the platform can hold a scheduled post. A missed slot moves to the next free one and never bunches up |
+| Disk space | Earlier jobs used 240 to 660 MB each | Downloaded video is deleted a week after its clips are posted |
+| Campaigns can't be automated end to end | Whop [bans bots and scrapers on its data](https://docs.whop.com/trust-and-safety/trust-safety-overview/community-guidelines.md) | You join campaigns and submit links. The agent prepares the exact list to paste |
+
+## Ways to build it
+
+1. **Extend the existing clipper on the Mac (picked).** Download, transcription, captions and rendering already work. No monthly cost, and files stay local. The Mac has to be awake.
+2. **Rent a server.** Always on, but it costs money, is slower without a Mac's graphics chip, and streaming sites block servers more often.
+3. **Pay for a clipping tool plus a scheduler.** Quickest start, but per-account pricing hurts at 30 accounts, and it can't use chat spikes or our own checks.
+
+## How it works
+
+| Step | What happens | Exists today? |
+|---|---|---|
+| Watch | Checks each followed channel for finished streams | New |
+| Find | Scores chat for sudden laughing or rage, and marks the peaks | Done once by hand, not in the code |
+| Transcribe | Turns speech into timed words on the Mac | Yes |
+| Pick | Claude reads the peaks and chooses clips against the rubric and that campaign's rules | Was a manual chat |
+| Frame | Finds the face and the action for the vertical layout | Was manual |
+| Narrate | Claude writes one or two lines and a local voice speaks them | New. The voice is already installed on the Mac |
+| Render | Captions, title, sound, final video | Yes, needs a narration track added |
+| Check | Automatic checks, listed below | New |
+| Approve | You decide on the page | New |
+| Post | Official platform connections only | New |
+| Learn | Collects views daily. Good and bad clips guide later picks | New |
+
+Everything is kept in one small database on the Mac. If a step fails it is retried three times, then shown on the page with the reason. One bad stream never stops the others.
+
+### Checks before a clip reaches you
+
+- Already used, or overlapping another clip by more than half.
+- Slurs, or sexual or hateful content in the speech, captions or narration.
+- A sponsor's name in the title or caption.
+- The campaign's own rules: required tag, length, banned topics, whether added voice is allowed.
+- Technical: 3 to 90 seconds long, vertical, sound present, no black or frozen picture.
+
+## Accounts
+
+**You do, once per account:** create it, switch Instagram to a professional account, and press Allow on the platform's own sign-in page.
+
+**The agent does:** suggests names, bios and picture ideas, posts, spaces out the schedule, collects stats, and warns when a sign-in expires, reach collapses or a platform sends a warning.
+
+**Platform limits**
+
+| Platform | Limit | Source |
+|---|---|---|
+| Instagram | 100 posts per account in 24 hours. Your own accounts need no app review | [Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/), [access](https://developers.facebook.com/docs/instagram-platform/overview/) |
+| Facebook Page | 30 Reels per Page in 24 hours, 3 to 90 seconds | [Reels](https://developers.facebook.com/docs/video-api/guides/reels-publishing) |
+| YouTube | 100 uploads a day across all channels. Uploads from unapproved apps can be public since 2 November 2026 | [Quota](https://developers.google.com/youtube/v3/determine_quota_cost), [change](https://developers.google.com/youtube/v3/revision_history) |
+
+At one clip a day per account this uses 10 uploads per platform, far below every limit.
+
+### Rules built into the code
+
+- It never creates accounts, and never sees or stores a password.
+- Access keys live in the Mac's Keychain, never in this repo or in logs.
+- No proxies, hidden identities, fake views, or automatic likes, follows, comments or messages.
+- It posts only through official connections, never by driving a browser.
+- One button pauses everything.
+
+### When an account may post by itself
+
+All of these: 14 days old, at least 20 clips reviewed, 9 in 10 approved, and no warnings. Clips the checks are unsure about still come to you. Two rejections in a row, or any warning, return the account to manual approval.
+
+## The page
+
+```
+ Clipper                       3 of 10 sets on     [ Pause everything ]
+ ----------------------------------------------------------------------
+ To approve (4)
+   [video]  Streamer A   "He forgot the mic was on"   0:34
+            Narration: "Watch his face when chat tells him."
+            Campaign rules: all met
+            [ Approve ]  [ Edit text ]  [ Reject: why? ]
+
+ Needs you (2)
+   Instagram, streamer B: sign in again          [ Open ]
+   3 links ready to submit to campaign X         [ Copy links ]
+
+ Accounts           Next post     7-day views    Status
+   Streamer A  IG   6:30am        12,400         Healthy
+               YT   6:30am        3,100          Healthy
+               FB   1:30pm        240            Low reach
+```
+
+It opens on the Mac only. A phone version can follow once this works.
+
+## Build order
+
+Each stage ends with something you can see. Tests are written first for each part.
+
+| Stage | What gets built | Done when |
+|---|---|---|
+| 1. Core | Accounts, clip queue, schedule, the never-twice rule, the pause button | A made-up week for 10 streamers is scheduled with no duplicates or clashes |
+| 2. Find and pick | Watching, chat peaks, picking | One real stream goes in, and ranked clips come out with no manual step. Time per stream is measured |
+| 3. Edit | Framing, narration, checks | 10 finished clips that you would post as they are, or notes on why not |
+| 4. Page | Approve, reject, account status | You can clear a day's clips in about 10 minutes |
+| 5. Posting | One platform at a time: YouTube, then Instagram and Facebook | A test clip is posted to one of your accounts on each platform, with your OK each time |
+| 6. Stats and learning | Daily views, warnings, link list for campaigns | The page matches what the apps show |
+| 7. First 3 streamers | Two weeks of real use | The go or stop decision below |
+
+You can create accounts while stages 1 to 4 are being built. Only the first three sets are needed.
+
+## Go or stop
+
+After two weeks with 3 streamers, using the middle clip rather than the best one:
+
+- **1,000 views or more, no warnings:** go to 6 streamers. Check again two weeks later before going to 10.
+- **300 to 1,000 views:** stay at 3, change the narration or the streamer, and test two more weeks.
+- **Under 300 views, or any spam warning:** stop adding accounts and rethink.
+
+## Licence
+
+The existing clipper is based on [SupoClip](https://github.com/FujiwaraChoki/supoclip). Its licence lets one person use it to earn from their own channels and from authorised clipping campaigns. It does not allow using it for clients, for a company, or as a paid service. When that code is added here, its licence file and credit must come with it, and the page must show the credit.
+
+## Still to confirm
+
+- Which platforms can hold a scheduled post, so the Mac can sleep.
+- How many accounts Instagram allows per person or phone. Its help page could not be read.
+- Whether the campaign site pays to an Indian bank. Third-party guides say yes after an ID check, but no official page confirms it.
+- Whether each campaign allows added narration.
+
+## Not in the first version
+
+Replying to comments, TikTok, original AI-video pages, client posts, a phone app, and anything that joins campaigns or submits links by itself.
