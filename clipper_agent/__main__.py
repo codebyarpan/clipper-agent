@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 
 from . import accounts, db, importer, web
@@ -24,6 +25,7 @@ def main() -> None:
     a = p.parse_args()
     if a.cmd == "page":
         server = web.make_server(a.db, a.port)
+        threading.Thread(target=server.run_schedule, daemon=True).start()
         print(f"Clipper is at http://localhost:{a.port}  (Control+C to stop)", flush=True)
         try:
             server.serve_forever()

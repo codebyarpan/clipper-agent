@@ -4,21 +4,28 @@ from __future__ import annotations
 import re
 import secrets
 import sqlite3
+import threading
+import time
 from datetime import datetime, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import accounts, clips, db, schedule
+from . import accounts, clips, db, posting, schedule
+from . import youtube as youtube_words
+from .keys import Keychain
+from .meta import Meta
+from .youtube import YouTube
 
 HOME = ZoneInfo("Asia/Kolkata")
 SHOWN_AT_ONCE = 12
 NAMES = {"instagram": "Instagram", "youtube": "YouTube", "facebook": "Facebook"}
 FLAG_TEXT = {"slur": "Contains a slur. Listen before you approve."}
-REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, ValueError)
+REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, posting.NotPosted, ValueError)
+SIGN_IN_MINUTES = 15
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--soft:#66665f;--line:#deded8;--go:#1a7f4b;--stop:#b3372b;--warn:#8a5a00}
@@ -26,13 +33,13 @@ STYLE = """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
 header{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header h1{font-size:22px;margin:0;flex:1}
-h2{font-size:16px;margin:34px 0 10px}h3{font-size:15px;margin:0}p{margin:0}.soft{color:var(--soft)}.warn{color:var(--warn);font-weight:600}
+h1{font-size:22px}h2{font-size:16px;margin:34px 0 10px}h3{font-size:15px;margin:0}p{margin:0}.soft{color:var(--soft)}.warn{color:var(--warn);font-weight:600}
 .note{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--card);border-radius:8px;padding:10px 14px;margin-top:16px}[role=status]{position:sticky;top:8px;z-index:1}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
 .card,.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .card{display:flex;flex-direction:column;gap:9px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.row>:first-child{flex:1;min-width:220px}
 video{width:100%;aspect-ratio:9/16;max-height:420px;background:#000;border-radius:6px}
-label{display:block;font-size:13px;color:var(--soft)}input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+label{display:block;font-size:13px;color:var(--soft)}input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 textarea{min-height:74px;resize:vertical}textarea[name=title]{min-height:62px}textarea[name=caption]{min-height:132px}form{display:flex;flex-direction:column;gap:9px}.inline{flex-direction:row;align-items:center}
 button{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
 button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{color:var(--stop);border-color:var(--stop)}
@@ -49,8 +56,9 @@ def show_time(at: str) -> str:
 
 
 class View:
-    def __init__(self, conn: sqlite3.Connection, key: str, now: datetime, message: str | None):
-        self.conn, self.key, self.now, self.message = conn, key, now, message
+    def __init__(self, conn: sqlite3.Connection, key: str, now: datetime, message: str | None,
+                 apps: dict[str, bool] | None = None):
+        self.conn, self.key, self.now, self.message, self.apps = conn, key, now, message, apps or {}
 
     def form(self, action: str, inside: str, inline: bool = False) -> str:
         return (f'<form method="post" action="{action}"{" class=inline" if inline else ""}>'
@@ -71,11 +79,18 @@ class View:
             body.append(f'<p class="note" role="status">{escape(self.message)}</p>')
         if paused:
             body.append('<p class="note warn">Everything is paused. Nothing will be posted until you resume.</p>')
-        body.append('<p class="note">Posting is not connected yet. The times below are the plan, and nothing goes out.</p>')
-        body += [self.needs_you(sets), self.to_approve(sets), self.coming_up(), self.account_table(sets), self.add_set()]
+        live = sum(a["live"] for s in sets for a in s["accounts"])
+        body.append(f'<p class="note">Scheduled posting is on for {live} account{"s" if live != 1 else ""}. Clips go out '
+                    'while Clipper is running and the Mac is awake.</p>' if live else
+                    '<p class="note">Scheduled posting is off for every account, so nothing goes out by itself.</p>')
+        body += [self.needs_you(sets), self.to_approve(sets), self.coming_up(), self.posted(), self.account_table(sets),
+                 self.add_set(), self.app_details()]
+        return self.wrap("".join(body))
+
+    def wrap(self, body: str) -> str:
         return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Clipper</title>'
                 f'<meta name="viewport" content="width=device-width,initial-scale=1"><style>{STYLE}</style></head>'
-                f'<body><main>{"".join(body)}<footer>Clip making is based on SupoClip. '
+                f'<body><main>{body}<footer>Clip making is based on SupoClip. '
                 '<a href="https://github.com/FujiwaraChoki/supoclip">Original repository</a> · '
                 '<a href="https://www.supoclip.com/">Official website</a></footer></main></body></html>')
 
@@ -102,11 +117,24 @@ class View:
                     f'aria-label="{NAMES[p]} account for {name}" placeholder="{NAMES[p]} @name"><button>Add</button>',
                     inline=True) for p in missing)
                 rows.append(f'<div class="row"><p><b>{name}</b> has no account here yet:</p>{boxes}</div>')
-        failed = self.conn.execute("SELECT p.platform, p.error, c.title FROM posts p JOIN clips c ON c.id = p.clip_id "
-                                   "WHERE p.state = 'failed' ORDER BY p.id")
-        for p in failed:
-            rows.append(f'<div class="row"><p><b class="warn">Not posted to {NAMES[p["platform"]]}:</b> '
-                        f'{escape(p["title"])}. {escape(p["error"])}</p></div>')
+        for s in sets:
+            for a in s["accounts"]:
+                if a["problem"]:
+                    rows.append(f'<div class="row"><p><b class="warn">{NAMES[a["platform"]]} @{escape(a["handle"])}:</b> '
+                                f'{escape(a["problem"])}</p>{self.sign_in(a)}</div>')
+        for p in self.conn.execute("SELECT p.id, p.platform, p.state, p.error, c.title FROM posts p "
+                                   "JOIN clips c ON c.id = p.clip_id WHERE p.state IN ('failed', 'unsure') "
+                                   "OR (p.state = 'scheduled' AND p.error IS NOT NULL) ORDER BY p.id"):
+            where, title = NAMES[p["platform"]], escape(p["title"])
+            if p["state"] == "unsure":
+                rows.append(f'<div class="row"><p><b class="warn">{title}</b> may or may not be on {where}. '
+                            f'{escape(p["error"] or "")} Look at the account, then tell me.</p>'
+                            + self.button("/settle", "It is there", id=p["id"], there="yes")
+                            + self.button("/settle", "It is not there", id=p["id"], there="no") + "</div>")
+            else:
+                rows.append(f'<div class="row"><p><b class="warn">Not posted to {where}:</b> {title}. '
+                            f'{escape(p["error"] or "")}</p>'
+                            + (self.button("/try-again", "Try again", id=p["id"]) if p["state"] == "failed" else "") + "</div>")
         return f'<h2>Needs you ({len(rows)})</h2>' + ("".join(rows) or '<p class="soft">Nothing right now.</p>')
 
     def to_approve(self, sets: list[dict]) -> str:
@@ -136,19 +164,90 @@ class View:
             f'<div class="scroll"><table><tr><th>When</th><th>Set</th><th>Platform</th><th>Clip</th></tr>{rows}</table></div>'
             if rows else '<p class="soft">Nothing scheduled. Approve a clip in a set that is switched on.</p>')
 
+    def posted(self) -> str:
+        rows = ""
+        for p in self.conn.execute("SELECT p.*, a.handle, c.title FROM posts p JOIN accounts a ON a.id = p.account_id "
+                                   "JOIN clips c ON c.id = p.clip_id WHERE p.state IN ('posted', 'posting') "
+                                   "ORDER BY p.state, p.at DESC LIMIT 10"):
+            link = "Sending now. Reload to check." if p["state"] == "posting" else "Posted"
+            if (p["url"] or "").startswith("https://"):
+                link = f'<a href="{escape(p["url"])}" target="_blank" rel="noreferrer">Open the post</a>'
+            when = "Now" if p["state"] == "posting" else show_time(p["at"])
+            rows += (f'<tr><td>{when}</td><td>{NAMES[p["platform"]]} @{escape(p["handle"])}</td>'
+                     f'<td class="wide">{escape(p["title"])}</td><td>{link}</td></tr>')
+        return ('<h2 id="posted">Posted</h2><div class="scroll"><table><tr><th>When</th><th>Account</th><th>Clip</th>'
+                f'<th>Link</th></tr>{rows}</table></div>') if rows else ""
+
+    def sign_in(self, a: dict) -> str:
+        text = "Sign in again" if a["remote_id"] else "Sign in"
+        if a["platform"] == "youtube":
+            return self.button("/sign-in/youtube", text, id=a["id"])
+        return self.button("/sign-in/meta", text)
+
+    def account_row(self, a: dict) -> tuple[str, str]:
+        """What this account is doing, and the one thing to do next."""
+        if not a["remote_id"]:
+            return "Not signed in", self.sign_in(a)
+        if a["platform"] in accounts.paused_platforms(self.conn):
+            return '<span class="warn">Paused by a warning</span>', ""
+        if a["problem"]:
+            return f'<span class="warn">{escape(a["problem"])}</span>', self.sign_in(a)
+        if a["live"]:
+            return "Posting on schedule", self.button("/live-off", "Stop scheduled posting", id=a["id"])
+        following = self.conn.execute("SELECT id FROM posts WHERE account_id = ? AND state = 'scheduled' ORDER BY at LIMIT 1",
+                                      (a["id"],)).fetchone()
+        test = f'<a href="/test/{following["id"]}">Post a test clip…</a>' if following else "Approve a clip to test with"
+        if a["tested"]:
+            return "Tested, waiting for you", self.button("/live-on", "Start scheduled posting", id=a["id"])
+        return "Signed in, not tested", test
+
     def account_table(self, sets: list[dict]) -> str:
         rows = ""
-        stopped = accounts.paused_platforms(self.conn)
         for s in sets:
-            handles = "<br>".join(f'{NAMES[a["platform"]]}: @{escape(a["handle"])}'
-                                  + (' <span class="warn">paused</span>' if a["platform"] in stopped else "")
-                                  for a in s["accounts"]) or '<span class="soft">None yet</span>'
-            state = self.button("/switch-off", "Switch off", id=s["id"]) if s["on"] else '<span class="soft">Off</span>'
-            rows += (f'<tr><td>{escape(s["name"])}</td><td>{handles}</td>'
-                     f'<td class="wide">{escape(s["permission"] or "Not recorded")}</td><td>{state}</td></tr>')
+            switch = self.button("/switch-off", "Switch off set", id=s["id"]) if s["on"] else '<span class="soft">Off</span>'
+            first = (f'<td class="wide" rowspan="{max(1, len(s["accounts"]))}"><b>{escape(s["name"])}</b><br>'
+                     f'<span class="soft">{escape(s["permission"] or "No permission recorded")}</span>{switch}</td>')
+            if not s["accounts"]:
+                rows += f'<tr>{first}<td colspan="3" class="soft">No accounts yet</td></tr>'
+            for a in s["accounts"]:
+                state, action = self.account_row(a)
+                rows += (f'<tr>{first}<td>{NAMES[a["platform"]]}<br>@{escape(a["handle"])}</td><td class="wide">{state}</td>'
+                         f'<td>{action}</td></tr>')
+                first = ""
         return "<h2>Accounts</h2>" + (
-            f'<div class="scroll"><table><tr><th>Set</th><th>Accounts</th><th>Permission</th><th>Status</th></tr>{rows}</table></div>'
+            f'<div class="scroll"><table><tr><th>Set</th><th>Account</th><th>Status</th><th>Next step</th></tr>{rows}</table></div>'
             if rows else '<p class="soft">No account sets yet. Add the first one below.</p>')
+
+    def app_details(self) -> str:
+        def box(name: str, action: str, label: str, extra: str = "") -> str:
+            saved = "saved" if self.apps.get(name) else "not added yet"
+            return f"<details><summary>{label} app details ({saved})</summary>" + self.form(
+                action, '<p class="soft">Kept in this Mac\'s Keychain. The setup guide is docs/SETUP.md.</p>'
+                '<label>App or client ID<input name="client" required autocomplete="off"></label>'
+                f'<label>Secret<input name="secret" type="password" required autocomplete="off"></label>{extra}'
+                '<button class="go">Save</button>') + "</details>"
+        return box("google", "/google-app", "Google") + box(
+            "meta", "/meta-app", "Meta", '<label>Login configuration ID, if you made one<input name="config" autocomplete="off"></label>')
+
+    def confirm(self, p: dict) -> str:
+        """The last look before one test clip goes out."""
+        title, caption = p["title"], p["caption"] or p["title"]
+        if p["platform"] == "youtube":
+            title, caption = youtube_words.text(p["title"], p["caption"])
+            text = f"<p><b>Title:</b> {escape(title)}</p><p><b>Description:</b> {escape(caption) or 'None'}</p>"
+            who = ('<label>Who can see it<select name="visibility"><option value="private">Private: only you</option>'
+                   '<option value="public">Public: everyone</option></select></label>')
+        else:
+            text = f"<p><b>Caption:</b> {escape(caption)}</p>"
+            who = ('<input type="hidden" name="visibility" value="public"><p class="warn">Everyone can see it once your Meta app '
+                   "is Live. In Development mode, Meta says only people with a role on the app can.</p>")
+        return self.wrap(
+            f'<h1>Post this test clip?</h1><div class="grid"><article class="card"><video src="/video/{p["clip_id"]}" controls '
+            f'playsinline></video></article><article class="card"><p>To <b>{NAMES[p["platform"]]} @{escape(p["handle"])}</b></p>'
+            f'{text}<p class="soft">This clip can\'t be used on {NAMES[p["platform"]]} again afterwards.</p>'
+            + self.form("/test-post", f'<input type="hidden" name="id" value="{p["id"]}">{who}<button class="go" name="sure" '
+                        f'value="yes">Yes, post it to @{escape(p["handle"])} now</button>')
+            + '<p><a href="/">No, go back</a></p></article></div>')
 
     def add_set(self) -> str:
         handles = "".join(f'<label>{NAMES[p]} account name<input name="{p}" placeholder="@name"></label>'
@@ -179,6 +278,10 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
         return accounts.switch_off(conn, number)
     if path == "/add-account":
         return accounts.add_account(conn, number, f.get("platform", ""), f.get("handle", ""))
+    if path == "/live-on":
+        return accounts.set_live(conn, number, True)
+    if path == "/live-off":
+        return accounts.set_live(conn, number, False)
     if path == "/permission":
         return accounts.set_permission(conn, number, f.get("permission", ""))
     if path == "/clear-warning":
@@ -202,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
         for name, value in headers.items():
             self.send_header(name.replace("_", "-"), value)
@@ -220,17 +324,35 @@ class Handler(BaseHTTPRequestHandler):
         if not self._from_this_mac():
             return
         video = re.fullmatch(r"/video/(\d+)", self.path)
-        if self.path != "/" and not video:
+        test = re.fullmatch(r"/test/(\d+)", self.path)
+        back = re.fullmatch(r"/signed-in/(youtube|meta)", urlsplit(self.path).path)
+        if self.path != "/" and not (video or test or back):
             return self._send(404, b"Not found")
         conn = db.connect(self.server.db_path)
         try:
             if video:
                 return self._video(conn, int(video[1]))
+            if back:
+                asked = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+                try:
+                    self.server.message = self.server.signed_in(conn, back[1], asked)
+                except REFUSED as e:
+                    self.server.message = str(e)
+                return self._send(303, Location="/")
+            if test:
+                try:
+                    p = self.server.poster.check(conn, int(test[1]))
+                except accounts.NotAllowed as e:
+                    self.server.message = str(e)
+                    return self._send(303, Location="/")
+                html = View(conn, self.server.key, self.server.clock(), None).confirm(p)
+                return self._send(200, html.encode(), "text/html; charset=utf-8")
             now = self.server.clock()
             schedule.roll_missed(conn, now)
             schedule.plan(conn, now)
             message, self.server.message = self.server.message, None
-            html = View(conn, self.server.key, now, message).page()
+            apps = {"google": bool(self.server.keys.get("google-app")), "meta": bool(self.server.keys.get("meta-app"))}
+            html = View(conn, self.server.key, now, message, apps).page()
             self._send(200, html.encode(), "text/html; charset=utf-8")
         finally:
             conn.close()
@@ -277,8 +399,13 @@ class Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(fields.pop("key", "").encode(), self.server.key.encode()):
             return self._send(403, b"This page is out of date. Go back and reload it.")
         conn = db.connect(self.server.db_path)
+        go = "/#approve" if self.path in ("/approve", "/reject") else "/"
         try:
-            self.server.message = act(conn, self.path, fields)
+            handled, value = self.server.act(conn, self.path, fields)
+            if handled and value and value.startswith(("https://", "/")):
+                go = value
+            else:
+                self.server.message = value if handled else act(conn, self.path, fields)
             schedule.plan(conn, self.server.clock())
         except KeyError:
             return self._send(404, b"Not found")
@@ -286,19 +413,126 @@ class Handler(BaseHTTPRequestHandler):
             self.server.message = str(e)
         finally:
             conn.close()
-        self._send(303, Location="/#approve" if self.path in ("/approve", "/reject") else "/")
+        self._send(303, Location=go)
 
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, db_path: Path, port: int, clock: Callable[[], datetime]):
+    def __init__(self, db_path: Path, port: int, clock: Callable[[], datetime], keys, youtube: YouTube, meta: Meta):
         super().__init__(("127.0.0.1", port), Handler)
-        self.db_path, self.clock = db_path, clock
+        self.db_path, self.clock, self.keys, self.youtube, self.meta = db_path, clock, keys, youtube, meta
+        self.poster = posting.Poster({"youtube": youtube, "instagram": meta.instagram, "facebook": meta.facebook})
         self.key = secrets.token_urlsafe(24)
         self.message: str | None = None
+        self.sign_ins: dict[str, dict] = {}
+        self.one_at_a_time = threading.Lock()
+        conn = db.connect(db_path)
+        posting.recover(conn)
+        conn.close()
+
+    # ------------------------------------------------------------ buttons that need the platforms
+    def act(self, conn: sqlite3.Connection, path: str, f: dict[str, str]) -> tuple[bool, str | None]:
+        """Returns whether this button was handled here, and a message or an address to go to."""
+        number = int(f["id"]) if f.get("id", "").isdigit() else 0
+        if path in ("/google-app", "/meta-app"):
+            app = {"id": f.get("client", "").strip(), "secret": f.get("secret", "").strip()}
+            if not all(app.values()):
+                raise ValueError("Fill in both the ID and the secret.")
+            if path == "/meta-app":
+                app["config"] = f.get("config", "").strip()
+            self.keys.put(path[1:], app)
+            return True, "Saved in the Keychain. Now sign in to your accounts."
+        if path == "/sign-in/youtube":
+            state, verifier = self._start("youtube", account=number)
+            return True, self.youtube.sign_in_url(self._address("youtube"), state, verifier)
+        if path == "/sign-in/meta":
+            state, _ = self._start("meta")
+            return True, self.meta.sign_in_url(self._address("meta"), state)
+        if path == "/test-post":
+            if f.get("sure") != "yes" or f.get("visibility") not in ("private", "public"):
+                raise accounts.NotAllowed("Nothing was posted.")
+            self.poster.check(conn, number)
+            threading.Thread(target=self._send_one, args=(number, f["visibility"]), daemon=True).start()
+            return True, "Sending the test clip. Reload in a minute to see how it went."
+        if path == "/settle":
+            return True, posting.settle(conn, number, f.get("there") == "yes", self.clock())
+        if path == "/try-again":
+            return True, posting.try_again(conn, number, self.clock())
+        return False, None
+
+    def _send_one(self, post_id: int, visibility: str) -> None:
+        conn = db.connect(self.db_path)
+        try:
+            with self.one_at_a_time:
+                self.poster.send(conn, post_id, self.clock(), visibility)
+        except accounts.NotAllowed as e:
+            self.message = str(e)
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------ signing in
+    def _address(self, kind: str) -> str:
+        host = "127.0.0.1" if kind == "youtube" else "localhost"
+        return f"http://{host}:{self.server_address[1]}/signed-in/{kind}"
+
+    def _start(self, kind: str, account: int = 0) -> tuple[str, str]:
+        state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(64)
+        self.sign_ins[state] = {"kind": kind, "account": account, "verifier": verifier,
+                                "until": time.monotonic() + SIGN_IN_MINUTES * 60}
+        return state, verifier
+
+    def signed_in(self, conn: sqlite3.Connection, kind: str, asked: dict[str, str]) -> str:
+        """The platform sent the owner back. Only a sign-in started from this page counts, and only once."""
+        started = self.sign_ins.pop(asked.get("state", ""), None)
+        if not started or started["kind"] != kind or started["until"] < time.monotonic():
+            raise accounts.NotAllowed("Start the sign-in again from this page.")
+        if "code" not in asked:
+            raise accounts.NotAllowed("The sign-in was cancelled.")
+        everyone = [a for s in accounts.list_sets(conn) for a in s["accounts"]]
+        if kind == "youtube":
+            wanted = next((a for a in everyone if a["id"] == started["account"] and a["platform"] == "youtube"), None)
+            if not wanted:
+                raise accounts.NotAllowed("That account is no longer in the list.")
+            channel, name, key = self.youtube.finish(asked["code"], self._address(kind), started["verifier"])
+            if name.lower() != wanted["handle"].lower():
+                raise accounts.NotAllowed(f"You chose the channel @{name}, but this account is @{wanted['handle']}. "
+                                          "Sign in again and pick the right channel.")
+            self.keys.put(f"youtube:{channel}", key)
+            accounts.connected(conn, wanted["id"], channel)
+            return f"Signed in to YouTube @{wanted['handle']}."
+        done, missing = [], []
+        found = self.meta.finish(asked["code"], self._address(kind))
+        for a in everyone:
+            if a["platform"] == "youtube":
+                continue
+            match = next((f for f in found if f.platform == a["platform"]
+                          and a["handle"].lower() in (n.lower() for n in f.names)), None)
+            label = f"{NAMES[a['platform']]} @{a['handle']}"
+            if match:
+                self.keys.put(f"{match.platform}:{match.id}", match.key)
+                accounts.connected(conn, a["id"], match.id)
+                done.append(label)
+            else:
+                missing.append(label)
+        return " ".join(filter(None, (done and f"Signed in to {', '.join(done)}.", missing and
+                                      f"Not found: {', '.join(missing)}. Check the name, and that you allowed that Page.")))
+
+    # ------------------------------------------------------------ the schedule
+    def run_schedule(self, every: float = 60) -> None:
+        while True:
+            conn = db.connect(self.db_path)
+            try:
+                with self.one_at_a_time:
+                    self.poster.tick(conn, self.clock())
+            except sqlite3.Error:
+                pass  # try again next minute
+            finally:
+                conn.close()
+            time.sleep(every)
 
 
-def make_server(db_path: Path, port: int = 8420,
-                clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Server:
-    return Server(db_path, port, clock)
+def make_server(db_path: Path, port: int = 8420, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                keys=None, youtube: YouTube | None = None, meta: Meta | None = None) -> Server:
+    keys = keys or Keychain()
+    return Server(db_path, port, clock, keys, youtube or YouTube(keys), meta or Meta(keys))

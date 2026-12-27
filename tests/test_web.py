@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 import pytest
 
 from clipper_agent import accounts, clips, db, web
+from tests.platforms import MemoryKeys
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
 
@@ -37,7 +38,7 @@ class Page:
 
 @pytest.fixture
 def page(tmp_path):
-    server = web.make_server(tmp_path / "page.db", port=0, clock=lambda: NOW)
+    server = web.make_server(tmp_path / "page.db", port=0, clock=lambda: NOW, keys=MemoryKeys())
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     yield Page(server)
     server.shutdown()
