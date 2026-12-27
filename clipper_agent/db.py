@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS clips (
   caption TEXT NOT NULL,
   transcript TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'approved', 'rejected')),
-  reject_reason TEXT
+  reject_reason TEXT,
+  notes TEXT NOT NULL DEFAULT '[]'    -- what the checks were unsure about
 );
 CREATE TABLE IF NOT EXISTS channel_checks (channel TEXT PRIMARY KEY, at TEXT NOT NULL, problem TEXT);
 CREATE TABLE IF NOT EXISTS streams (
@@ -69,7 +70,21 @@ CREATE TABLE IF NOT EXISTS moments (
   chat TEXT NOT NULL,
   path TEXT NOT NULL,                 -- a small preview, not the finished clip
   state TEXT NOT NULL DEFAULT 'suggested' CHECK (state IN ('suggested', 'approved', 'rejected')),
-  reject_reason TEXT
+  reject_reason TEXT,
+  edit TEXT,                          -- waiting, working, done or failed, once approved
+  edit_tries INTEGER NOT NULL DEFAULT 0,
+  edit_after TEXT,
+  edit_note TEXT,
+  plan TEXT,                          -- framing, words and narration, as JSON
+  old_plan TEXT,                      -- before the owner's latest change
+  clip_id INTEGER REFERENCES clips(id)
+);
+CREATE TABLE IF NOT EXISTS set_rules (
+  set_id INTEGER PRIMARY KEY REFERENCES account_sets(id),
+  tags TEXT NOT NULL,
+  voice INTEGER NOT NULL,             -- whether added narration is allowed
+  longest INTEGER NOT NULL,
+  avoid TEXT NOT NULL
 );
 """
 # UNIQUE (clip_id, platform) is the never-twice rule: one clip, one post per platform, ever.
@@ -97,10 +112,17 @@ def _upgrade(conn: sqlite3.Connection) -> None:
     def columns(table: str) -> set[str]:
         return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
-    if "live" in columns("accounts") and "attempts" in columns("posts"):
+    if "live" in columns("accounts") and "attempts" in columns("posts") and "clip_id" in columns("moments") and "notes" in columns("clips"):
         return
     with conn:
         conn.execute("BEGIN IMMEDIATE")
+        if "notes" not in columns("clips"):
+            conn.execute("ALTER TABLE clips ADD COLUMN notes TEXT NOT NULL DEFAULT '[]'")
+        if "clip_id" not in columns("moments"):
+            for name in ("edit TEXT", "edit_tries INTEGER NOT NULL DEFAULT 0", "edit_after TEXT", "edit_note TEXT", "plan TEXT", "old_plan TEXT",
+                         "clip_id INTEGER REFERENCES clips(id)"):
+                conn.execute(f"ALTER TABLE moments ADD COLUMN {name}")
+            conn.execute("UPDATE moments SET edit = 'waiting' WHERE state = 'approved'")
         have = columns("accounts")
         for name, kind in (("remote_id", "TEXT"), ("problem", "TEXT"), ("tested", "INTEGER NOT NULL DEFAULT 0"),
                            ("live", "INTEGER NOT NULL DEFAULT 0")):

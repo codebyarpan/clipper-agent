@@ -54,7 +54,7 @@ def test_a_moment_can_be_watched_approved_and_rejected(page, store, a):
     assert page.press("/keep-moment", id=1).getheader("Location") == "/#moments"
     page.press("/drop-moment", id=2, reason="Not funny")
     html = page.html()
-    assert "Moments to approve (0)" in html and "1 approved moment" in html
+    assert "Moments to approve (0)" in html and "Being edited (1)" in html
     assert page.get("/moment/2")[0].status == 404
 
 

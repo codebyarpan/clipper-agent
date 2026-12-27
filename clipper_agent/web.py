@@ -14,13 +14,16 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import accounts, clips, db, finder, posting, schedule
+from . import accounts, clips, db, editor, finder, posting, schedule
 from . import youtube as youtube_words
+from .director import Director
 from .keys import Keychain, NotSaved
 from .media import Media
 from .meta import SCOPES as META_PERMISSIONS
 from .meta import Meta
 from .picker import Picker
+from .render import Render
+from .speaker import Speaker
 from .twitch import Twitch
 from .youtube import YouTube
 
@@ -34,7 +37,7 @@ LOOK_EVERY = timedelta(minutes=30)
 GO_TO = {"/approve": "/#approve", "/reject": "/#approve", "/google-app": "/#accounts", "/meta-app": "/#accounts",
          "/live-on": "/#accounts", "/live-off": "/#accounts", "/switch-off": "/#accounts",
          "/look": "/#streams", "/add-source": "/#streams", "/remove-source": "/#streams", "/find-again": "/#streams",
-         "/keep-moment": "/#moments", "/drop-moment": "/#moments"}
+         "/keep-moment": "/#moments", "/drop-moment": "/#moments", "/make-again": "/#approve", "/rules": "/#accounts"}
 GOOGLE_STEPS = (
     '<ol><li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer">'
     "Google's quick setup</a>, signed in as the Google account that owns the channel. Make a <b>Desktop app</b> client.</li>"
@@ -69,7 +72,7 @@ textarea{min-height:74px;resize:vertical}textarea[name=title]{min-height:62px}te
 button{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
 button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{color:var(--stop);border-color:var(--stop)}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--go);outline-offset:2px}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
+.tick input{width:auto}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
 th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:var(--soft)}td.wide{white-space:normal;min-width:220px}
 code{overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer;font-weight:600}details form{max-width:520px;margin-top:12px}footer{margin-top:44px;font-size:13px;color:var(--soft)}a{color:inherit}
 """
@@ -108,7 +111,7 @@ class View:
         body.append(f'<p class="note">Scheduled posting is on for {live} account{"s" if live != 1 else ""}. Clips go out '
                     'while Clipper is running and the Mac is awake.</p>' if live else
                     '<p class="note">Scheduled posting is off for every account, so nothing goes out by itself.</p>')
-        body += [self.needs_you(sets), self.moments(), self.to_approve(sets), self.coming_up(), self.posted(), self.streams(sets),
+        body += [self.needs_you(sets), self.moments(), self.editing(), self.to_approve(sets), self.coming_up(), self.posted(), self.streams(sets),
                  self.account_table(sets),
                  self.add_set(), self.app_details()]
         return self.wrap("".join(body))
@@ -161,6 +164,11 @@ class View:
                 rows.append(f'<div class="row"><p><b class="warn">Not posted to {where}:</b> {title}. '
                             f'{escape(p["error"] or "")}</p>'
                             + (self.button("/try-again", "Try again", id=p["id"]) if p["state"] == "failed" else "") + "</div>")
+        for m in editor.in_progress(self.conn):
+            if m["edit"] == "failed":
+                rows.append(f'<div class="row"><p><b class="warn">Could not be edited:</b> {escape(m["title"])}. '
+                            f'{escape(m["edit_note"] or "")}</p>' + self.button("/edit-again", "Try again", id=m["id"])
+                            + self.button("/leave-out", "Keep the earlier version" if m["clip_id"] else "Leave it out", id=m["id"]) + "</div>")
         return f'<h2>Needs you ({len(rows)})</h2>' + ("".join(rows) or '<p class="soft">Nothing right now.</p>')
 
     def moments(self) -> str:
@@ -180,16 +188,25 @@ class View:
                 f'<details><summary>What was said</summary><p>{escape(m["transcript"])}</p></details>'
                 f'<p><a href="https://www.twitch.tv/videos/{video}?t={int(m["start_s"])}s" target="_blank" rel="noreferrer">'
                 'See it on Twitch</a></p>'
-                + self.form("/keep-moment", f'{hidden}<button class="go">Approve</button>')
+                + self.form("/keep-moment", f'{hidden}<button class="go">Approve and edit</button><p class="soft">Fetches this part in full '
+                            f'quality, about {round((m["end_s"] - m["start_s"] + editor.LEAD + editor.TAIL) / 5 + 0.4) * 5} MB from Twitch.</p>')
                 + self.form("/drop-moment", f'{hidden}<input name="reason" aria-label="Why reject" placeholder="Why not?">'
                             '<button class="stop">Reject</button>', inline=True) + "</article>")
-        kept = self.conn.execute("SELECT count(*) FROM moments WHERE state = 'approved'").fetchone()[0]
         more = len(found) - len(cards)
         return (f'<h2 id="moments">Moments to approve ({len(found)})</h2>'
                 + (f'<div class="grid wide-picture">{"".join(cards)}</div>' if cards else '<p class="soft">All caught up.</p>')
-                + (f'<p class="soft" style="margin-top:12px">{more} more will appear as you clear these.</p>' if more else "")
-                + (f'<p class="soft" style="margin-top:12px">{kept} approved moment{"s" if kept != 1 else ""} waiting to be edited. '
-                   "Editing isn't built yet, so nothing is posted from here.</p>" if kept else ""))
+                + (f'<p class="soft" style="margin-top:12px">{more} more will appear as you clear these.</p>' if more else ""))
+
+    def editing(self) -> str:
+        rows = ""
+        busy = [m for m in editor.in_progress(self.conn) if m["edit"] != "failed"]
+        for m in busy:
+            state = f'{escape(m["edit_note"] or "")}…' if m["edit"] == "working" else "Waiting its turn"
+            if m["edit"] == "waiting" and m["edit_note"]:
+                state = f'<span class="warn">{escape(m["edit_note"])}</span> Tries again at {show_time(m["edit_after"])}'
+            rows += f'<div class="row"><p>{escape(m["title"])}</p><p class="soft">{state}</p></div>'
+        return f'<h2 id="editing">Being edited ({len(busy)})</h2>{rows}<p class="soft">Each takes a minute or two. Reload to see how far it is.</p>' \
+            if busy else ""
 
     def streams(self, sets: list[dict]) -> str:
         checked = {r["channel"]: r for r in self.conn.execute("SELECT * FROM channel_checks")}
@@ -227,14 +244,23 @@ class View:
         names, queue = {s["id"]: s["name"] for s in sets}, clips.waiting(self.conn)
         cards = []
         for c in queue[:SHOWN_AT_ONCE]:
-            flags = "".join(f'<p class="warn">{FLAG_TEXT[f]}</p>' for f in c["flags"])
+            flags = "".join(f'<p class="warn">{escape(t)}</p>' for t in [*(FLAG_TEXT[f] for f in c["flags"]), *c["notes"]])
+            plan, again = editor.words(self.conn, c["id"]), ""
+            if plan:
+                again = "<details><summary>Change the video</summary>" + self.form(
+                    "/make-again", f'<input type="hidden" name="id" value="{c["id"]}">'
+                    f'<label>Title on the video<textarea name="title" required>{escape(plan.title)}</textarea></label>'
+                    f'<label>Spoken before, empty for none<textarea name="opening">{escape(plan.opening)}</textarea></label>'
+                    f'<label>Spoken after, empty for none<textarea name="closing">{escape(plan.closing)}</textarea></label>'
+                    f'<label class="tick"><input type="checkbox" name="whole" value="yes"> '
+                    'Show the whole picture instead</label><button>Make it again</button>') + "</details>"
             hidden = f'<input type="hidden" name="id" value="{c["id"]}">'
             cards.append(
                 f'<article class="card"><video src="/video/{c["id"]}" controls playsinline preload="metadata"></video>'
                 f'<p class="soft">{escape(names[c["set_id"]])} · {c["end_s"] - c["start_s"]:.0f} seconds</p>{flags}'
                 + self.form("/approve", f'{hidden}<label>Title<textarea name="title" required>{escape(c["title"])}</textarea></label>'
                             f'<label>Caption<textarea name="caption">{escape(c["caption"])}</textarea></label>'
-                            '<button class="go">Approve</button>')
+                            '<button class="go">Approve</button>') + again
                 + self.form("/reject", f'{hidden}<input name="reason" aria-label="Why reject" placeholder="Why not?">'
                             '<button class="stop">Reject</button>', inline=True) + "</article>")
         more = len(queue) - len(cards)
@@ -305,9 +331,20 @@ class View:
                 rows += (f'<tr>{first}<td>{NAMES[a["platform"]]}<br>@{escape(a["handle"])}</td><td class="wide">{state}</td>'
                          f'<td>{action}</td></tr>')
                 first = ""
+        rules = "".join(self.rules(s) for s in sets)
         return '<h2 id="accounts">Accounts</h2>' + (
             f'<div class="scroll"><table><tr><th>Set</th><th>Account</th><th>Status</th><th>Next step</th></tr>{rows}</table></div>'
-            if rows else '<p class="soft">No account sets yet. Add the first one below.</p>')
+            if rows else '<p class="soft">No account sets yet. Add the first one below.</p>') + rules
+
+    def rules(self, s: dict) -> str:
+        r = accounts.rules(self.conn, s["id"])
+        return f'<details><summary>Campaign rules for {escape(s["name"])}</summary>' + self.form(
+            "/rules", f'<input type="hidden" name="id" value="{s["id"]}">'
+            f'<label>Tags every caption must have<input name="tags" value="{escape(r["tags"])}" placeholder="#tag @name"></label>'
+            f'<label>Words to avoid, with commas between<input name="avoid" value="{escape(r["avoid"])}"></label>'
+            f'<label>Longest clip, in seconds<input name="longest" type="number" min="10" max="{accounts.MAX_SECONDS}" value="{r["longest"]}"></label>'
+            f'<label class="tick"><input type="checkbox" name="voice" value="yes"{" checked" if r["voice"] else ""}> '
+            'Added narration is allowed</label><button class="go">Save</button><p class="soft">Used for clips edited from now on.</p>') + "</details>"
 
     def app_details(self) -> str:
         waiting = {("google" if r["platform"] == "youtube" else "meta")
@@ -358,6 +395,11 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
     """Carry out one button. Returns a message for the owner, if there is something to say."""
     number = int(f["id"]) if f.get("id", "").isdigit() else 0
     if path == "/approve":
+        c = clips.get(conn, number)
+        written = f.get("caption", c["caption"] if c else "").lower().split()
+        missing = [t for t in accounts.rules(conn, c["set_id"])["tags"].split() if t.lower() not in written] if c else []
+        if missing:
+            raise clips.NotReady(f"Not approved. This campaign needs {' '.join(missing)} in the caption.")
         clips.approve(conn, number, f.get("title"), f.get("caption"))
         c = clips.get(conn, number)
         s = next(s for s in accounts.list_sets(conn) if s["id"] == c["set_id"])
@@ -382,6 +424,15 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
         return finder.approve(conn, number)
     if path == "/drop-moment":
         return finder.reject(conn, number, f.get("reason", ""))
+    if path == "/edit-again":
+        return editor.try_again(conn, number)
+    if path == "/leave-out":
+        return editor.leave_out(conn, number)
+    if path == "/make-again":
+        return editor.change(conn, number, f.get("title", ""), f.get("opening", ""), f.get("closing", ""), f.get("whole") == "yes")
+    if path == "/rules":
+        longest = int(f["longest"]) if f.get("longest", "").isdecimal() else 0
+        return accounts.set_rules(conn, number, f.get("tags", ""), f.get("voice") == "yes", longest, f.get("avoid", ""))
     if path == "/find-again":
         return finder.try_again(conn, number)
     if path == "/live-on":
@@ -516,6 +567,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.server.message = value if handled else act(conn, self.path, fields)
             schedule.plan(conn, self.server.clock())
+            self.server.edit_wake.set()
         except KeyError:
             return self._send(404, b"Not found")
         except REFUSED as e:
@@ -530,11 +582,12 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, db_path: Path, port: int, clock: Callable[[], datetime], keys, youtube: YouTube, meta: Meta,
-                 find: finder.Finder):
+                 find: finder.Finder, edit: editor.Editor):
         super().__init__(("127.0.0.1", port), Handler)
         self.db_path, self.clock, self.keys, self.youtube, self.meta = db_path, clock, keys, youtube, meta
         self.poster = posting.Poster({"youtube": youtube, "instagram": meta.instagram, "facebook": meta.facebook})
         self.find, self.asked, self.looked, self.wake = find, set(), None, threading.Event()
+        self.edit, self.edit_wake = edit, threading.Event()
         self.key = secrets.token_urlsafe(24)
         self.message: str | None = None
         self.sign_ins: dict[str, dict] = {}
@@ -542,6 +595,7 @@ class Server(ThreadingHTTPServer):
         conn = db.connect(db_path)
         posting.recover(conn)
         finder.recover(conn)
+        editor.recover(conn)
         conn.close()
 
     # ------------------------------------------------------------ buttons that need the platforms
@@ -680,9 +734,29 @@ class Server(ThreadingHTTPServer):
             if not self.asked:
                 self.wake.wait(every)
 
+    # ------------------------------------------------------------ editing
+    def edit_once(self) -> None:
+        conn = db.connect(self.db_path)
+        try:
+            while self.edit.work(conn, self.clock()):
+                pass
+        finally:
+            conn.close()
+
+    def run_editor(self, every: float = 60) -> None:
+        while True:
+            self.edit_wake.clear()
+            try:
+                self.edit_once()
+            except Exception as e:  # one bad edit must not end the editing
+                self.message = f"Editing hit a problem ({type(e).__name__}). It tries again every minute."
+            self.edit_wake.wait(every)
+
 
 def make_server(db_path: Path, port: int = 8420, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                keys=None, youtube: YouTube | None = None, meta: Meta | None = None, find: finder.Finder | None = None) -> Server:
+                keys=None, youtube: YouTube | None = None, meta: Meta | None = None, find: finder.Finder | None = None,
+                edit: editor.Editor | None = None) -> Server:
     keys = keys or Keychain()
     find = find or finder.Finder(Twitch(), Media(), Picker(), db_path.parent / "streams")
-    return Server(db_path, port, clock, keys, youtube or YouTube(keys), meta or Meta(keys), find)
+    edit = edit or editor.Editor(Twitch(), Media(), Director(), Speaker(), Render(), db_path.parent)
+    return Server(db_path, port, clock, keys, youtube or YouTube(keys), meta or Meta(keys), find, edit)

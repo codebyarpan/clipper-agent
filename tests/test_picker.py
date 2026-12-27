@@ -19,7 +19,7 @@ def choose(*picks, seen=None, answer=None):
     def run(name, *args, stdin="", **kw):
         if seen is not None:
             seen.append((name, args, stdin))
-        return answer if answer is not None else json.dumps({"is_error": False, "structured_output": {"picks": list(picks)}})
+        return answer if answer is not None else json.dumps({"type": "result", "is_error": False, "structured_output": {"picks": list(picks)}})
     return picker.Picker(run=run).pick("A stream", "twitch.tv/a", M, SPEECH)
 
 
@@ -33,6 +33,7 @@ def test_claude_reads_the_moments_but_has_no_tools():
     seen = []
     choose(pick(), seen=seen)
     [(name, args, stdin)] = seen
+    stdin = json.loads(stdin)["message"]["content"][0]["text"]
     assert name == "claude" and args[args.index("--tools") + 1] == ""
     assert "--safe-mode" in args and "--strict-mcp-config" in args
     assert "[110.0 - 115.0] Watch this." in stdin and "60 reactions" in stdin
@@ -59,7 +60,7 @@ def test_no_more_than_ten():
     assert len(choose(*many)) <= picker.MOST
 
 
-@pytest.mark.parametrize("answer", ["", "not json", "[]", '{"is_error": true, "result": "limit reached"}', '{"structured_output": null}'])
+@pytest.mark.parametrize("answer", ["", "not json", "[]", '{"type": "result", "is_error": true}', '{"type": "result", "structured_output": {"picks": 3}}'])
 def test_an_answer_that_cannot_be_used_is_a_failure(answer):
     with pytest.raises(ToolFailed, match="Claude"):
         choose(answer=answer)

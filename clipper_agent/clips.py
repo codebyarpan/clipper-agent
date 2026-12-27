@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import checks
@@ -30,6 +31,7 @@ class NewClip:
     title: str
     caption: str = ""
     transcript: str = ""
+    notes: list[str] = field(default_factory=list)  # what the checks were unsure about
 
 
 def _fingerprint(path: Path) -> str:
@@ -53,14 +55,15 @@ def add(conn: sqlite3.Connection, clip: NewClip) -> int:
             if shared > MAX_OVERLAP * min(length, c["end_s"] - c["start_s"]):
                 raise Duplicate(f"mostly the same moment as \"{c['title']}\"")
         return conn.execute(
-            "INSERT INTO clips (set_id, source, start_s, end_s, path, fingerprint, title, caption, transcript) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO clips (set_id, source, start_s, end_s, path, fingerprint, title, caption, transcript, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (clip.set_id, clip.source, clip.start, clip.end, str(clip.path), mark, clip.title.strip(),
-             clip.caption.strip(), clip.transcript)).lastrowid
+             clip.caption.strip(), clip.transcript, json.dumps(clip.notes))).lastrowid
 
 
 def _with_flags(row: sqlite3.Row) -> dict:
     c = dict(row)
+    c["notes"] = json.loads(c["notes"])
     c["flags"] = checks.flags(" ".join((c["title"], c["caption"], c["transcript"])))
     return c
 
@@ -73,7 +76,21 @@ def get(conn: sqlite3.Connection, clip_id: int) -> dict:
 
 
 def waiting(conn: sqlite3.Connection) -> list[dict]:
-    return [_with_flags(r) for r in conn.execute("SELECT * FROM clips WHERE state = 'waiting' ORDER BY id")]
+    return [_with_flags(r) for r in conn.execute(
+        "SELECT * FROM clips WHERE state = 'waiting' AND NOT EXISTS (SELECT 1 FROM moments WHERE clip_id = clips.id AND edit != 'done') "
+        "ORDER BY id")]
+
+
+def replace_video(conn: sqlite3.Connection, clip_id: int, path: Path, title: str, notes: list[str]) -> Path:
+    """The same clip, made again. Returns the file it had before."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        c = conn.execute("SELECT path FROM clips WHERE id = ? AND state = 'waiting'", (clip_id,)).fetchone()
+        if c is None:
+            raise NotReady("This clip has already been decided.")
+        conn.execute("UPDATE clips SET path = ?, fingerprint = ?, title = ?, notes = ? WHERE id = ?",
+                     (str(path), _fingerprint(path), title, json.dumps(notes), clip_id))
+    return Path(c["path"])
 
 
 def approve(conn: sqlite3.Connection, clip_id: int, title: str | None = None, caption: str | None = None) -> None:

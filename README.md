@@ -2,9 +2,9 @@
 
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
-**Working now:** finding moments in finished Twitch streams, the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
-**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions.
-**Not built yet:** turning an approved moment into a finished vertical clip, narration and view counts.
+**Working now:** finding moments in finished Twitch streams, editing the ones you approve into vertical clips with captions and a short narration, the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
+**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions. Editing has made 11 trial clips from saved video, but has not yet fetched full-quality video from Twitch.
+**Not built yet:** view counts, and learning from which clips do well.
 
 See [the plan](docs/PLAN.md) for what comes next.
 
@@ -51,9 +51,33 @@ On the page, under Streams, add a Twitch channel and press Look now. A new chann
 1. It reads the chat and marks where laughing or shock floods in.
 2. It fetches the sound of those parts only, and turns speech into text on the Mac.
 3. Claude reads them and suggests up to 10, best first. It runs with no tools, and uses your Claude plan's allowance.
-4. A small preview of each waits on the page for you. Approved ones wait for the editing stage.
+4. A small preview of each waits on the page for you.
 
 Chat is read the way Twitch's own site does it, not through an official connection, so a change at Twitch can break it. The page says so if that happens.
+
+## Edit
+
+This needs a version of `ffmpeg` that can draw captions, and [Kokoro](https://github.com/hexgrad/kokoro), a free voice that runs on the Mac.
+
+```bash
+brew install ffmpeg-full
+```
+
+Clipper never downloads the voice by itself. Fetch it once with this (the voice is about 310 MB, and its Python packages come on top):
+
+```bash
+echo '{"voice":"af_heart","folder":"/tmp","lines":["Ready."]}' | uv run --no-project --python 3.12 --with kokoro==0.9.4 --with "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" python clipper_agent/say.py
+```
+
+When you approve a moment on the page:
+
+1. That part of the stream is fetched in full quality. The page says about how big it is.
+2. Speech becomes timed captions. Slurs are covered in the captions, but not in the sound.
+3. Claude looks at six frames and the words. It chooses the framing, the title, a line spoken before the moment and one after. It also lists anything you should worry about.
+4. The clip is made and measured. A clip that is black, silent or the wrong shape never reaches you as finished. A picture that stands still, a word the campaign avoids or unsure framing is shown as a warning.
+5. It waits under Finished clips to approve. **Change the video** lets you rewrite the title or narration, or show the whole picture, and make it again.
+
+Narration only plays beside the moment, never over it. Each set has **Campaign rules** for required tags, longest clip, words to avoid and whether narration is allowed.
 
 ## Tests
 

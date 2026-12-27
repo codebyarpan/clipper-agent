@@ -27,6 +27,7 @@ def main() -> None:
         server = web.make_server(a.db, a.port)
         threading.Thread(target=server.run_schedule, daemon=True).start()
         threading.Thread(target=server.run_finder, daemon=True).start()
+        threading.Thread(target=server.run_editor, daemon=True).start()
         print(f"Clipper is at http://localhost:{a.port}  (Control+C to stop)", flush=True)
         try:
             server.serve_forever()

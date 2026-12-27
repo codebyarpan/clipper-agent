@@ -42,6 +42,7 @@ class Stream:
     live: bool
     sound: str
     picture: str
+    best: str = ""
 
 
 class Twitch:
@@ -69,7 +70,8 @@ class Twitch:
         picture = next((f for f in pictures if f["height"] >= PICTURE), pictures[-1])
         sound = next((f for f in usable if str(f.get("format_id")).lower() == "audio_only"), picture)
         return Stream(d.get("title") or "Untitled stream", int(d.get("duration") or 0), bool(d.get("is_live")),
-                      sound["url"], picture["url"])
+                      sound["url"], picture["url"],
+                      next((f for f in reversed(pictures) if f["height"] <= 1080), pictures[-1])["url"])
 
     # ------------------------------------------------------------ chat
     def _page(self, video: str, near_end: bool, **place: int | str) -> dict | None:

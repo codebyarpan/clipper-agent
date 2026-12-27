@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish. Stage 5, edit, is built and has made 11 trial clips from video already on the Mac. It has not yet fetched full-quality video from Twitch.
 
 ## What it is for
 
@@ -58,13 +58,13 @@ Rows marked **agreed** were chosen by the owner. The rest are proposals and can 
 | Watch | Checks each followed channel for finished streams. Twitch only so far | Yes |
 | Find | Scores chat for sudden laughing or rage, and marks the peaks | Yes |
 | Transcribe | Turns speech into timed words on the Mac | Yes |
-| Pick | Claude reads the peaks and chooses clips against the rubric. Each campaign's own rules are not used yet | Yes |
-| Frame | Finds the face and the action for the vertical layout | Was manual |
-| Narrate | Claude writes one or two lines and a local voice speaks them | New. The voice is already installed on the Mac |
-| Render | Captions, title, sound, final video | Yes, needs a narration track added |
-| Check | Automatic checks, listed below | New |
-| Approve | You decide on the page | New |
-| Post | Official platform connections only | New |
+| Pick | Claude reads the peaks and chooses clips against the rubric. Each campaign's own rules are checked later, when the clip is edited | Yes |
+| Frame | Claude looks at six frames and chooses the panels and faces for the vertical layout | Yes |
+| Narrate | Claude writes one or two lines and a local voice speaks them | Yes |
+| Render | Captions, title, sound, final video | Yes |
+| Check | Automatic checks, listed below | Yes |
+| Approve | You decide on the page | Yes |
+| Post | Official platform connections only | YouTube tested. Instagram and Facebook not yet |
 | Learn | Collects views daily. Good and bad clips guide later picks | New |
 
 Everything is kept in one small database on the Mac. If a step fails it is retried three times, then shown on the page with the reason. One bad stream never stops the others.
@@ -145,6 +145,16 @@ Each stage ends with something you can see. Tests are written first for each par
 You can create accounts while stages 1 and 2 are being built. Only the first three sets are needed.
 
 Before an old clip is posted for real, check that its campaign is still open and that it passes the checks above.
+
+### Notes from the stage 5 trial
+
+11 clips from two streams, 1 to 2.5 minutes each with three being made at once. No clip failed in the final version.
+
+- **Good:** calls and reactions with separate webcam boxes. Two panels fill the whole screen, and the narration is clear and never covers the moment.
+- **Weaker:** one camera filming a room. The picture fills only a third of the screen, because the people are spread across it.
+- **Weaker:** a layout that changes in the middle of a moment. One framing is used for the whole clip, so part of it looks wrong. The clip is marked "Not sure about the framing", and it can be made again with the whole picture.
+- **Watch for:** Claude can misread who is being talked about. Read the title and narration before you approve.
+- **Slurs:** covered in the captions, but still heard. These clips carry a warning.
 
 ## Go or stop
 

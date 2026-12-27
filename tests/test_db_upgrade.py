@@ -28,3 +28,16 @@ def test_a_database_from_the_first_version_keeps_everything(tmp_path):
         assert (a["handle"], a["remote_id"], a["live"]) == ("a", None, False)
         assert c.execute("PRAGMA foreign_key_check").fetchall() == []
         c.close()
+
+
+def test_a_database_from_before_editing_keeps_its_moments(tmp_path):
+    c = db.connect(tmp_path / "old.db")
+    c.executescript("DROP TABLE moments; ALTER TABLE clips DROP COLUMN notes; CREATE TABLE moments (id INTEGER PRIMARY KEY, stream_id INTEGER, start_s REAL, end_s REAL, title TEXT, "
+                    "why TEXT, score INTEGER, transcript TEXT, chat TEXT, path TEXT, state TEXT NOT NULL DEFAULT 'suggested', reject_reason TEXT);"
+                    "INSERT INTO moments (id, title, state) VALUES (1, 'A', 'approved'), (2, 'B', 'suggested')")
+    c.close()
+    for _ in range(2):
+        c = db.connect(tmp_path / "old.db")
+        assert [(m["title"], m["edit"], m["edit_tries"]) for m in c.execute("SELECT * FROM moments")] == [("A", "waiting", 0), ("B", None, 0)]
+        c.execute("SELECT notes FROM clips")
+        c.close()

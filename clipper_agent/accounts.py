@@ -7,6 +7,7 @@ from . import twitch
 
 PLATFORMS = ("instagram", "youtube", "facebook")
 STEPS = (3, 6, 10)
+MAX_SECONDS = 90
 
 
 class NotAllowed(Exception):
@@ -78,6 +79,22 @@ def add_source(conn: sqlite3.Connection, set_id: int, typed: str) -> None:
 def remove_source(conn: sqlite3.Connection, set_id: int, source: str) -> None:
     with conn:
         conn.execute("DELETE FROM set_sources WHERE set_id = ? AND source = ?", (set_id, source))
+
+
+def rules(conn: sqlite3.Connection, set_id: int) -> dict:
+    """What this set's campaign asks for."""
+    r = conn.execute("SELECT * FROM set_rules WHERE set_id = ?", (set_id,)).fetchone()
+    return {"tags": r["tags"], "voice": bool(r["voice"]), "longest": r["longest"], "avoid": r["avoid"]} if r else {
+        "tags": "", "voice": True, "longest": MAX_SECONDS, "avoid": ""}
+
+
+def set_rules(conn: sqlite3.Connection, set_id: int, tags: str, voice: bool, longest: int, avoid: str) -> None:
+    if not 10 <= longest <= MAX_SECONDS:
+        raise ValueError(f"The longest clip must be 10 to {MAX_SECONDS} seconds.")
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO set_rules VALUES (?, ?, ?, ?, ?)",
+                     (set_id, " ".join(tags.replace(",", " ").split()), int(voice), longest,
+                      ", ".join(x.strip() for x in avoid.split(",") if x.strip())))
 
 
 def set_permission(conn: sqlite3.Connection, set_id: int, permission: str) -> None:

@@ -48,7 +48,7 @@ def suggested(conn: sqlite3.Connection) -> list[dict]:
 
 def approve(conn: sqlite3.Connection, moment_id: int) -> None:
     with conn:
-        conn.execute("UPDATE moments SET state = 'approved' WHERE id = ? AND state = 'suggested'", (moment_id,))
+        conn.execute("UPDATE moments SET state = 'approved', edit = 'waiting' WHERE id = ? AND state = 'suggested'", (moment_id,))
 
 
 def reject(conn: sqlite3.Connection, moment_id: int, reason: str) -> None:

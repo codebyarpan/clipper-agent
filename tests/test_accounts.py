@@ -131,3 +131,12 @@ def test_a_channel_belongs_to_one_set(conn):
     b = accounts.add_set(conn, "B", [], {})
     with pytest.raises(accounts.NotAllowed, match="another set"):
         accounts.add_source(conn, b, "twitch.tv/X")
+
+
+def test_campaign_rules_have_safe_starting_values_and_are_tidied(conn):
+    s = accounts.add_set(conn, "A", [], {})
+    assert accounts.rules(conn, s) == {"tags": "", "voice": True, "longest": 90, "avoid": ""}
+    accounts.set_rules(conn, s, tags=" #a,#b ", voice=False, longest=60, avoid=" x , y ")
+    assert accounts.rules(conn, s) == {"tags": "#a #b", "voice": False, "longest": 60, "avoid": "x, y"}
+    with pytest.raises(ValueError, match="seconds"):
+        accounts.set_rules(conn, s, tags="", voice=True, longest=200, avoid="")
