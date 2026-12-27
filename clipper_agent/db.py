@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS accounts (
   set_id INTEGER NOT NULL REFERENCES account_sets(id),
   platform TEXT NOT NULL,
   handle TEXT NOT NULL COLLATE NOCASE,
+  remote_id TEXT,                     -- the platform's own id, once signed in
+  problem TEXT,                       -- why it can't post, such as an expired sign-in
+  tested INTEGER NOT NULL DEFAULT 0,  -- a test post has worked on this exact account
+  live INTEGER NOT NULL DEFAULT 0,    -- scheduled clips go out by themselves
   UNIQUE (set_id, platform),
   UNIQUE (platform, handle)
 );
@@ -40,20 +44,47 @@ CREATE TABLE IF NOT EXISTS clips (
   state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'approved', 'rejected')),
   reject_reason TEXT
 );
--- UNIQUE (clip_id, platform) is the never-twice rule: one clip, one post per platform, ever.
+"""
+# UNIQUE (clip_id, platform) is the never-twice rule: one clip, one post per platform, ever.
+# "posting" is claimed before anything is sent. "unsure" means it may be public: only the owner can settle it.
+POSTS = """
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY,
   clip_id INTEGER NOT NULL REFERENCES clips(id),
   account_id INTEGER NOT NULL REFERENCES accounts(id),
   platform TEXT NOT NULL,
   at TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'scheduled' CHECK (state IN ('scheduled', 'posted', 'failed')),
+  state TEXT NOT NULL DEFAULT 'scheduled' CHECK (state IN ('scheduled', 'posting', 'posted', 'failed', 'unsure')),
+  attempts INTEGER NOT NULL DEFAULT 0,
   remote_id TEXT,
+  url TEXT,
   error TEXT,
   UNIQUE (clip_id, platform),
   UNIQUE (account_id, at)
 );
 """
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    """Bring a database from the first version up to date, keeping every row."""
+    def columns(table: str) -> set[str]:
+        return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+    if "live" in columns("accounts") and "attempts" in columns("posts"):
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        have = columns("accounts")
+        for name, kind in (("remote_id", "TEXT"), ("problem", "TEXT"), ("tested", "INTEGER NOT NULL DEFAULT 0"),
+                           ("live", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in have:
+                conn.execute(f"ALTER TABLE accounts ADD COLUMN {name} {kind}")
+        if "attempts" not in columns("posts"):
+            conn.execute("ALTER TABLE posts RENAME TO posts_before")
+            conn.execute(POSTS)
+            conn.execute("INSERT INTO posts (id, clip_id, account_id, platform, at, state, remote_id, error) "
+                         "SELECT id, clip_id, account_id, platform, at, state, remote_id, error FROM posts_before")
+            conn.execute("DROP TABLE posts_before")
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -62,5 +93,6 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.executescript(SCHEMA)
+    conn.executescript(SCHEMA + POSTS)
+    _upgrade(conn)
     return conn

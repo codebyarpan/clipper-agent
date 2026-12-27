@@ -92,7 +92,8 @@ def reject(conn: sqlite3.Connection, clip_id: int, reason: str) -> None:
     get(conn, clip_id)
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        if conn.execute("SELECT 1 FROM posts WHERE clip_id = ? AND state = 'posted'", (clip_id,)).fetchone():
-            raise NotReady("This clip has already been posted. Delete it on the platform instead.")
+        if conn.execute("SELECT 1 FROM posts WHERE clip_id = ? AND state IN ('posting', 'posted', 'unsure')",
+                        (clip_id,)).fetchone():
+            raise NotReady("This clip has already been posted, or may have been. Delete it on the platform instead.")
         conn.execute("DELETE FROM posts WHERE clip_id = ?", (clip_id,))
         conn.execute("UPDATE clips SET state = 'rejected', reject_reason = ? WHERE id = ?", (reason.strip(), clip_id))

@@ -100,10 +100,33 @@ def list_sets(conn: sqlite3.Connection) -> list[dict]:
     out = []
     for s in conn.execute("SELECT * FROM account_sets ORDER BY id").fetchall():
         sources = conn.execute("SELECT source FROM set_sources WHERE set_id = ? ORDER BY rowid", (s["id"],))
-        found = conn.execute("SELECT id, platform, handle FROM accounts WHERE set_id = ? ORDER BY id", (s["id"],))
+        found = conn.execute("SELECT id, platform, handle, remote_id, problem, tested, live FROM accounts "
+                             "WHERE set_id = ? ORDER BY id", (s["id"],))
         out.append({"id": s["id"], "name": s["name"], "permission": s["permission"], "on": bool(s["switched_on"]),
-                    "sources": [r["source"] for r in sources], "accounts": [dict(r) for r in found]})
+                    "sources": [r["source"] for r in sources], "accounts": [{**dict(r), "tested": bool(r["tested"]), "live": bool(r["live"])} for r in found]})
     return out
+
+
+# ---------------------------------------------------------------- being signed in
+def connected(conn: sqlite3.Connection, account_id: int, remote_id: str) -> None:
+    """Signed in. If it is not the same account as before, it needs a new test before it may post by itself."""
+    with conn:
+        conn.execute("UPDATE accounts SET problem = NULL, tested = tested AND remote_id IS ?, "
+                     "live = live AND remote_id IS ?, remote_id = ? WHERE id = ?",
+                     (remote_id, remote_id, remote_id, account_id))
+
+
+def report_problem(conn: sqlite3.Connection, account_id: int, text: str) -> None:
+    with conn:
+        conn.execute("UPDATE accounts SET problem = ? WHERE id = ?", (text, account_id))
+
+
+def set_live(conn: sqlite3.Connection, account_id: int, on: bool) -> None:
+    a = conn.execute("SELECT tested FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if on and not (a and a["tested"]):
+        raise NotAllowed("Post one test clip to this account first.")
+    with conn:
+        conn.execute("UPDATE accounts SET live = ? WHERE id = ?", (int(on), account_id))
 
 
 # ---------------------------------------------------------------- pausing

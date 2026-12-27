@@ -85,6 +85,15 @@ def roll_missed(conn: sqlite3.Connection, now: datetime) -> int:
     return len(late)
 
 
+def reschedule(conn: sqlite3.Connection, post_id: int, now: datetime) -> None:
+    """Give one post a fresh start at its account's next free time."""
+    p = conn.execute("SELECT p.account_id, a.set_id FROM posts p JOIN accounts a ON a.id = p.account_id "
+                     "WHERE p.id = ?", (post_id,)).fetchone()
+    with conn:
+        conn.execute("UPDATE posts SET state = 'scheduled', attempts = 0, error = NULL, at = ? WHERE id = ?",
+                     (_next_free(conn, p["account_id"], _positions(conn)[p["set_id"]], now), post_id))
+
+
 def due(conn: sqlite3.Connection, now: datetime) -> list[dict]:
     rows = conn.execute(_ACTIVE + "AND p.at <= ? AND p.at >= ? ORDER BY p.at, p.id",
                         (_utc(now), _utc(now - timedelta(minutes=GRACE_MINUTES)))).fetchall()
@@ -103,10 +112,10 @@ def upcoming(conn: sqlite3.Connection, now: datetime, days: int = 7) -> list[dic
     return [dict(r) for r in rows]
 
 
-def mark_posted(conn: sqlite3.Connection, post_id: int, remote_id: str) -> None:
+def mark_posted(conn: sqlite3.Connection, post_id: int, remote_id: str, url: str = "") -> None:
     with conn:
-        conn.execute("UPDATE posts SET state = 'posted', remote_id = ?, error = NULL WHERE id = ?",
-                     (remote_id, post_id))
+        conn.execute("UPDATE posts SET state = 'posted', remote_id = ?, url = ?, error = NULL WHERE id = ?",
+                     (remote_id, url, post_id))
 
 
 def mark_failed(conn: sqlite3.Connection, post_id: int, error: str) -> None:
