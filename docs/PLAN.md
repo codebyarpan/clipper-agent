@@ -29,7 +29,7 @@ Rows marked **agreed** were chosen by the owner. The rest are proposals and can 
 | 5 | Narration? | A computer voice running on the Mac, one or two short lines that add context or a take | Your own voice is stronger, but takes your time every day |
 | 6 | How often? | One clip a day per account to start | More posts need more streams and more approvals |
 | 7 | Where does it run? | On your Mac | A rented server runs around the clock but costs money each month |
-| 8 | Is this repo public? | It should become private before any code is added | See "Licence" below |
+| 8 | Is this repo public? | Yes for now. It should become private before the existing clipper code is added | See "Licence" below |
 
 ## Questioning the idea
 
