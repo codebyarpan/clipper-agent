@@ -164,7 +164,15 @@ def test_a_test_cannot_have_a_made_up_visibility(world):
 def test_reels_confirm_page_says_it_is_public(world):
     connect(world, "instagram")
     html = world.get(f"/test/{post(world, 'instagram')['id']}")[1].decode()
-    assert "Everyone can see it" in html and "Development mode" in html and "Private" not in html
+    assert "Everyone can see it" in html and "Private" not in html
+    assert "Development mode" not in html  # Meta's Business apps have none, so never promise a hidden test
+
+
+def test_meta_steps_are_on_the_page(world):
+    html = world.html()
+    assert "Create a Facebook Page" in html
+    assert "http://localhost:8420/signed-in/meta" in html
+    assert all(s in html for s in meta.SCOPES)
 
 
 def test_not_ready_goes_back_with_the_reason(world):

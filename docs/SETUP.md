@@ -22,16 +22,19 @@ Use the same project for all your channels. Google allows one project per app.
 
 ## Instagram and Facebook
 
-1. Make each Instagram account a professional one (creator or business) and link it to its Facebook Page. You need full control of the Page.
-2. Create one app at [Meta for Developers](https://developers.facebook.com/apps). Add the use case for managing a Page and the one for Instagram content.
-3. Add these permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`.
-4. If your app uses **Facebook Login for Business**, create a configuration there with the token type **User access token** and the same permissions, and note its configuration ID.
-5. **Clipper:** open **Meta app details** and paste the app ID, the secret and the configuration ID if you have one.
-6. **Clipper:** press **Sign in** next to an Instagram or Facebook account, and allow every Page you want to use. One sign-in connects them all. Do this while the app is still in **Development** mode.
+1. Create a [Facebook Page](https://www.facebook.com/pages/create) if you have none. Clipper posts to Instagram through a linked Page.
+2. In Instagram's settings, switch to a creator or business account and connect it to that Page. You need full control of the Page.
+3. At [Meta for Developers](https://developers.facebook.com/apps), press **Create App**. Choose the use case **Other**, then the type **Business**.
+4. Add **Facebook Login for Business** to the app. In its settings, add `http://localhost:8420/signed-in/meta` under Valid OAuth redirect URIs.
+5. Still there, create a configuration with a **User access token** and these permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`. Copy its configuration ID.
+6. **Clipper:** open **Meta app details**, paste the app ID, the secret and the configuration ID, and press **Save**.
+7. **Clipper:** add the Instagram @name and the Facebook Page's name to the set, press **Sign in** next to either, and allow that Page. One sign-in connects both.
 
-If Meta refuses the return address, add `http://localhost:8420/signed-in/meta` to the app's valid OAuth redirect addresses. Whether Meta accepts a localhost address has not been tried with a real app yet.
+Meta's docs say an app used only by its owner, on accounts the owner manages, needs neither App Review nor Business Verification.
 
-Meta says posts made in Development mode can only be seen by people with a role on the app, and become visible to others once it is switched to **Live**. So the first test can be done in Development mode, but the app has to be Live before real posting.
+**Expect every post to be public, tests included.** Meta's docs say Business apps have no Development mode.
+
+Not tried with a real app yet: whether Meta accepts a localhost return address.
 
 ## Test, then start
 

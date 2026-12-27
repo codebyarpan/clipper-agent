@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from . import accounts, clips, db, posting, schedule
 from . import youtube as youtube_words
 from .keys import Keychain, NotSaved
+from .meta import SCOPES as META_PERMISSIONS
 from .meta import Meta
 from .youtube import YouTube
 
@@ -34,6 +35,16 @@ GOOGLE_STEPS = (
     '<li>Turn on the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" '
     'rel="noreferrer">YouTube Data API</a> for the same project.</li>'
     "<li>Paste the client ID and secret below and press Save. Then press Sign in next to the channel.</li></ol>")
+META_STEPS = (
+    '<ol><li><a href="https://www.facebook.com/pages/create" target="_blank" rel="noreferrer">Create a Facebook Page</a> '
+    "if you have none. In Instagram's settings, switch to a creator or business account and connect it to that Page.</li>"
+    '<li>At <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer">Meta for Developers</a>, press '
+    "<b>Create App</b>. Choose the use case <b>Other</b>, then the type <b>Business</b>.</li>"
+    "<li>Add <b>Facebook Login for Business</b> to the app. In its settings, add this under Valid OAuth redirect URIs: "
+    "<code>http://localhost:8420/signed-in/meta</code></li>"
+    "<li>Still there, create a configuration with a <b>User access token</b> and these permissions: "
+    f"<code>{', '.join(META_PERMISSIONS)}</code>. Copy its configuration ID.</li>"
+    "<li>Under App settings, Basic, copy the app ID and secret. Paste all three below and press Save.</li></ol>")
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--soft:#66665f;--line:#deded8;--go:#1a7f4b;--stop:#b3372b;--warn:#8a5a00}
@@ -54,7 +65,7 @@ button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{col
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
 th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:var(--soft)}td.wide{white-space:normal;min-width:220px}
-details{margin-top:12px}summary{cursor:pointer;font-weight:600}details form{max-width:520px;margin-top:12px}footer{margin-top:44px;font-size:13px;color:var(--soft)}a{color:inherit}
+code{overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer;font-weight:600}details form{max-width:520px;margin-top:12px}footer{margin-top:44px;font-size:13px;color:var(--soft)}a{color:inherit}
 """
 
 
@@ -245,7 +256,7 @@ class View:
                 f'<label>Secret<input name="secret" type="password" required autocomplete="off"></label>{extra}'
                 '<button class="go">Save</button>') + "</details>"
         return box("google", "/google-app", "Google", GOOGLE_STEPS) + box(
-            "meta", "/meta-app", "Meta", '<p>Follow the Instagram and Facebook part of docs/SETUP.md.</p>', '<label>Login configuration ID, if you made one<input name="config" autocomplete="off"></label>')
+            "meta", "/meta-app", "Meta", META_STEPS, '<label>Login configuration ID, if you made one<input name="config" autocomplete="off"></label>')
 
     def confirm(self, p: dict) -> str:
         """The last look before one test clip goes out."""
@@ -257,8 +268,8 @@ class View:
                    '<option value="public">Public: everyone</option></select></label>')
         else:
             text = f"<p><b>Caption:</b> {escape(caption)}</p>"
-            who = ('<input type="hidden" name="visibility" value="public"><p class="warn">Everyone can see it once your Meta app '
-                   "is Live. In Development mode, Meta says only people with a role on the app can.</p>")
+            who = ('<input type="hidden" name="visibility" value="public"><p class="warn">Everyone can see it. There is no private '
+                   "option here. You can delete it in the app afterwards.</p>")
         return self.wrap(
             f'<h1>Post this test clip?</h1><div class="grid"><article class="card"><video src="/video/{p["clip_id"]}" controls '
             f'playsinline></video></article><article class="card"><p>To <b>{NAMES[p["platform"]]} @{escape(p["handle"])}</b></p>'
