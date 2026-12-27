@@ -80,7 +80,7 @@ def approve(conn: sqlite3.Connection, clip_id: int, title: str | None = None, ca
     c = get(conn, clip_id)
     if c["state"] == "rejected":
         raise NotReady("This clip was rejected.")
-    title = c["title"] if title is None else title.strip()
+    title = c["title"] if title is None else " ".join(title.split())
     if not title:
         raise ValueError("The clip needs a title.")
     with conn:  # only a waiting clip changes, so a second press or a second tab does nothing

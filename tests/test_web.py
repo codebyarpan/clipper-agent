@@ -38,7 +38,7 @@ class Page:
 @pytest.fixture
 def page(tmp_path):
     server = web.make_server(tmp_path / "page.db", port=0, clock=lambda: NOW)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     yield Page(server)
     server.shutdown()
     server.server_close()
@@ -68,7 +68,7 @@ def test_title_with_html_is_shown_as_text(page, clip):
 
 def test_approve_button_schedules_the_clip(page, clip, store):
     r = page.press("/approve", id=clip, title="New title 😭", caption="new caption")
-    assert (r.status, r.headers["Location"]) == (303, "/")
+    assert r.status == 303
     c = clips.get(store, clip)
     assert (c["state"], c["title"], c["caption"]) == ("approved", "New title 😭", "new caption")
     assert store.execute("SELECT count(*) FROM posts").fetchone()[0] == 3
@@ -143,3 +143,10 @@ def test_flagged_clip_shows_a_warning(page, store, clip, tmp_path):
 
 def test_page_credits_supoclip(page):
     assert "https://github.com/FujiwaraChoki/supoclip" in page.html()
+
+
+def test_clearing_clips_keeps_your_place_on_the_page(page, clip):
+    assert 'id="approve"' in page.html()
+    assert page.press("/approve", id=clip, title="T", caption="").headers["Location"] == "/#approve"
+    assert page.press("/reject", id=clip, reason="").headers["Location"] == "/#approve"
+    assert page.press("/pause").headers["Location"] == "/"

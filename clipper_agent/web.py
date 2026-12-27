@@ -27,13 +27,13 @@ STYLE = """
 main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
 header{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header h1{font-size:22px;margin:0;flex:1}
 h2{font-size:16px;margin:34px 0 10px}h3{font-size:15px;margin:0}p{margin:0}.soft{color:var(--soft)}.warn{color:var(--warn);font-weight:600}
-.note{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--card);border-radius:8px;padding:10px 14px;margin-top:16px}
+.note{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--card);border-radius:8px;padding:10px 14px;margin-top:16px}[role=status]{position:sticky;top:8px;z-index:1}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
 .card,.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .card{display:flex;flex-direction:column;gap:9px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.row>:first-child{flex:1;min-width:220px}
 video{width:100%;aspect-ratio:9/16;max-height:420px;background:#000;border-radius:6px}
 label{display:block;font-size:13px;color:var(--soft)}input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
-textarea{min-height:74px;resize:vertical}form{display:flex;flex-direction:column;gap:9px}.inline{flex-direction:row;align-items:center}
+textarea{min-height:74px;resize:vertical}textarea[name=title]{min-height:62px}textarea[name=caption]{min-height:132px}form{display:flex;flex-direction:column;gap:9px}.inline{flex-direction:row;align-items:center}
 button{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
 button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{color:var(--stop);border-color:var(--stop)}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--go);outline-offset:2px}
@@ -113,13 +113,13 @@ class View:
             cards.append(
                 f'<article class="card"><video src="/video/{c["id"]}" controls playsinline preload="metadata"></video>'
                 f'<p class="soft">{escape(names[c["set_id"]])} · {c["end_s"] - c["start_s"]:.0f} seconds</p>{flags}'
-                + self.form("/approve", f'{hidden}<label>Title<input name="title" required value="{escape(c["title"])}"></label>'
+                + self.form("/approve", f'{hidden}<label>Title<textarea name="title" required>{escape(c["title"])}</textarea></label>'
                             f'<label>Caption<textarea name="caption">{escape(c["caption"])}</textarea></label>'
                             '<button class="go">Approve</button>')
                 + self.form("/reject", f'{hidden}<input name="reason" aria-label="Why reject" placeholder="Why not?">'
                             '<button class="stop">Reject</button>', inline=True) + "</article>")
         more = len(queue) - len(cards)
-        return (f'<h2>To approve ({len(queue)})</h2>'
+        return (f'<h2 id="approve">To approve ({len(queue)})</h2>'
                 + (f'<div class="grid">{"".join(cards)}</div>' if cards else '<p class="soft">All caught up.</p>')
                 + (f'<p class="soft" style="margin-top:12px">{more} more will appear as you clear these.</p>' if more else ""))
 
@@ -279,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.message = str(e)
         finally:
             conn.close()
-        self._send(303, Location="/")
+        self._send(303, Location="/#approve" if self.path in ("/approve", "/reject") else "/")
 
 
 class Server(ThreadingHTTPServer):

@@ -123,3 +123,9 @@ def test_flags_follow_the_edited_text(conn, make):
     assert clips.waiting(conn)[0]["flags"] == ["slur"]
     clips.approve(conn, i, title="What a moment")
     assert clips.get(conn, i)["flags"] == []
+
+
+def test_a_title_stays_on_one_line(conn, make):
+    i = clips.add(conn, make())
+    clips.approve(conn, i, title="Two\r\nlines  here")
+    assert clips.get(conn, i)["title"] == "Two lines here"

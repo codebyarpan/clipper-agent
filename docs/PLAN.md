@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stage 1 is next.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is next.
 
 ## What it is for
 
