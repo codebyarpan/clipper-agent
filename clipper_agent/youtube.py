@@ -34,7 +34,7 @@ class YouTube:
     def _app(self) -> dict:
         app = self.keys.get("google-app")
         if not app:
-            raise NotPosted("Add your Google app first.", sign_in=True)
+            raise NotPosted("Add your Google app details first.", sign_in=True)
         return app
 
     def sign_in_url(self, back_to: str, state: str, verifier: str) -> str:

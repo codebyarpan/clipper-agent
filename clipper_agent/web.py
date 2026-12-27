@@ -26,6 +26,14 @@ NAMES = {"instagram": "Instagram", "youtube": "YouTube", "facebook": "Facebook"}
 FLAG_TEXT = {"slur": "Contains a slur. Listen before you approve."}
 REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, posting.NotPosted, NotSaved, ValueError)
 SIGN_IN_MINUTES = 15
+GO_TO = {"/approve": "/#approve", "/reject": "/#approve", "/google-app": "/#accounts", "/meta-app": "/#accounts",
+         "/live-on": "/#accounts", "/live-off": "/#accounts", "/switch-off": "/#accounts"}
+GOOGLE_STEPS = (
+    '<ol><li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer">'
+    "Google's quick setup</a>, signed in as the Google account that owns the channel. Make a <b>Desktop app</b> client.</li>"
+    '<li>Turn on the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" '
+    'rel="noreferrer">YouTube Data API</a> for the same project.</li>'
+    "<li>Paste the client ID and secret below and press Save. Then press Sign in next to the channel.</li></ol>")
 
 STYLE = """
 :root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--soft:#66665f;--line:#deded8;--go:#1a7f4b;--stop:#b3372b;--warn:#8a5a00}
@@ -179,12 +187,15 @@ class View:
                 f'<th>Link</th></tr>{rows}</table></div>') if rows else ""
 
     def sign_in(self, a: dict) -> str:
+        app = "google" if a["platform"] == "youtube" else "meta"
+        if not self.apps.get(app):
+            return f'<a href="#{app}">First add your {app.title()} app details</a>'
         text = "Sign in again" if a["remote_id"] else "Sign in"
         if a["platform"] == "youtube":
             return self.button("/sign-in/youtube", text, id=a["id"])
         return self.button("/sign-in/meta", text)
 
-    def account_row(self, a: dict) -> tuple[str, str]:
+    def account_row(self, a: dict, on: bool) -> tuple[str, str]:
         """What this account is doing, and the one thing to do next."""
         if not a["remote_id"]:
             return "Not signed in", self.sign_in(a)
@@ -192,6 +203,8 @@ class View:
             return '<span class="warn">Paused by a warning</span>', ""
         if a["problem"]:
             return f'<span class="warn">{escape(a["problem"])}</span>', self.sign_in(a)
+        if not on:
+            return "Signed in", "Switch this set on, under Needs you"
         if a["live"]:
             return "Posting on schedule", self.button("/live-off", "Stop scheduled posting", id=a["id"])
         following = self.conn.execute("SELECT id FROM posts WHERE account_id = ? AND state = 'scheduled' ORDER BY at LIMIT 1",
@@ -210,24 +223,29 @@ class View:
             if not s["accounts"]:
                 rows += f'<tr>{first}<td colspan="3" class="soft">No accounts yet</td></tr>'
             for a in s["accounts"]:
-                state, action = self.account_row(a)
+                state, action = self.account_row(a, s["on"])
                 rows += (f'<tr>{first}<td>{NAMES[a["platform"]]}<br>@{escape(a["handle"])}</td><td class="wide">{state}</td>'
                          f'<td>{action}</td></tr>')
                 first = ""
-        return "<h2>Accounts</h2>" + (
+        return '<h2 id="accounts">Accounts</h2>' + (
             f'<div class="scroll"><table><tr><th>Set</th><th>Account</th><th>Status</th><th>Next step</th></tr>{rows}</table></div>'
             if rows else '<p class="soft">No account sets yet. Add the first one below.</p>')
 
     def app_details(self) -> str:
-        def box(name: str, action: str, label: str, extra: str = "") -> str:
-            saved = "saved" if self.apps.get(name) else "not added yet"
-            return f"<details><summary>{label} app details ({saved})</summary>" + self.form(
-                action, '<p class="soft">Kept in this Mac\'s Keychain. The setup guide is docs/SETUP.md.</p>'
+        waiting = {("google" if r["platform"] == "youtube" else "meta")
+                   for r in self.conn.execute("SELECT platform FROM accounts WHERE remote_id IS NULL")}
+
+        def box(name: str, action: str, label: str, how: str, extra: str = "") -> str:
+            saved = self.apps.get(name)
+            shown = " open" if name in waiting and not saved else ""
+            return (f'<details id="{name}"{shown}><summary>{label} app details ({"saved" if saved else "not added yet"})'
+                    f"</summary>{how}") + self.form(
+                action, '<p class="soft">Kept in this Mac\'s Keychain.</p>'
                 '<label>App or client ID<input name="client" required autocomplete="off"></label>'
                 f'<label>Secret<input name="secret" type="password" required autocomplete="off"></label>{extra}'
                 '<button class="go">Save</button>') + "</details>"
-        return box("google", "/google-app", "Google") + box(
-            "meta", "/meta-app", "Meta", '<label>Login configuration ID, if you made one<input name="config" autocomplete="off"></label>')
+        return box("google", "/google-app", "Google", GOOGLE_STEPS) + box(
+            "meta", "/meta-app", "Meta", '<p>Follow the Instagram and Facebook part of docs/SETUP.md.</p>', '<label>Login configuration ID, if you made one<input name="config" autocomplete="off"></label>')
 
     def confirm(self, p: dict) -> str:
         """The last look before one test clip goes out."""
@@ -401,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(fields.pop("key", "").encode(), self.server.key.encode()):
             return self._send(403, b"This page is out of date. Go back and reload it.")
         conn = db.connect(self.server.db_path)
-        go = "/#approve" if self.path in ("/approve", "/reject") else "/"
+        go = GO_TO.get(self.path, "/")
         try:
             handled, value = self.server.act(conn, self.path, fields)
             if handled and value and value.startswith(("https://", "/")):
@@ -413,6 +431,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b"Not found")
         except REFUSED as e:
             self.server.message = str(e)
+            go = {"/sign-in/youtube": "/#google", "/sign-in/meta": "/#meta"}.get(self.path, go)
         finally:
             conn.close()
         self._send(303, Location=go)

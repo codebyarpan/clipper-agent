@@ -231,3 +231,30 @@ def test_the_schedule_keeps_running_after_a_surprise(world, monkeypatch):
         time.sleep(0.01)
     assert len(turns) > 1
     assert "The schedule hit a problem" in world.html()
+
+
+def test_without_app_details_the_account_points_to_the_missing_step(world):
+    html = world.html()
+    assert 'href="#google"' in html and 'href="#meta"' in html
+    assert "/sign-in/youtube" not in html and "/sign-in/meta" not in html
+    assert '<details id="google" open>' in html and '<details id="meta" open>' in html
+
+
+def test_saved_app_details_bring_back_the_sign_in_button(world):
+    r = world.press("/google-app", client="id", secret="x")
+    assert r.headers["Location"] == "/#accounts"
+    html = world.html()
+    assert "/sign-in/youtube" in html and '<details id="google">' in html
+
+
+def test_pressing_sign_in_too_early_goes_to_the_missing_step(world):
+    r = world.press("/sign-in/youtube", id=world.ids["youtube"])
+    assert r.headers["Location"] == "/#google"
+    assert "Add your Google app details first" in world.html()
+    assert world.press("/sign-in/meta").headers["Location"] == "/#meta"
+
+
+def test_a_signed_in_account_in_a_set_that_is_off_says_so(world):
+    connect(world)
+    accounts.switch_off(world.conn, 1)
+    assert "Switch this set on, under Needs you" in world.html()

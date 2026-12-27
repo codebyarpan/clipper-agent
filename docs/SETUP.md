@@ -11,12 +11,12 @@ Use [the page](http://localhost:8420) for every step marked **Clipper**. Never p
 
 ## YouTube
 
-1. Sign in to [Google Cloud](https://console.cloud.google.com/) with the Google account that owns the channels, and create one project.
-2. Turn on **YouTube Data API v3** for it.
-3. Set up the sign-in screen and choose the user type **Personal**. Only your own Google account can then sign in, and access doesn't run out after seven days. The choice can't be changed later. If your channels belong to different Google accounts, choose **External** and publish the app instead. Left on "Testing", you would have to sign in again every week.
-4. Create an OAuth client of type **Desktop app**.
-5. **Clipper:** open **Google app details** and paste the client ID and secret.
-6. **Clipper:** press **Sign in** next to the YouTube account and choose the right channel. Clipper refuses a channel whose @name doesn't match.
+1. Open [Google's quick setup for personal apps](https://console.cloud.google.com/auth/overview/personal), signed in as the Google account that owns the channels. Choose the type **Desktop app**, agree to the terms if you accept them, and continue. Google shows a client ID and a secret.
+2. Turn on the [YouTube Data API](https://console.cloud.google.com/apis/library/youtube.googleapis.com) for the same project.
+3. **Clipper:** open **Google app details**, paste the client ID and secret, and press **Save**.
+4. **Clipper:** press **Sign in** next to the YouTube account and choose the right channel. Clipper refuses a channel whose @name doesn't match.
+
+A personal app works only for the Google account that made it, and its access doesn't run out after seven days. The type can't be changed later. If your channels belong to different Google accounts, make an **External** app instead and publish it. Left on "Testing", you would have to sign in again every week.
 
 Use the same project for all your channels. Google allows one project per app.
 
