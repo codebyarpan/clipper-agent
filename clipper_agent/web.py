@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,11 +14,14 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import accounts, clips, db, posting, schedule
+from . import accounts, clips, db, finder, posting, schedule
 from . import youtube as youtube_words
 from .keys import Keychain, NotSaved
+from .media import Media
 from .meta import SCOPES as META_PERMISSIONS
 from .meta import Meta
+from .picker import Picker
+from .twitch import Twitch
 from .youtube import YouTube
 
 HOME = ZoneInfo("Asia/Kolkata")
@@ -27,8 +30,11 @@ NAMES = {"instagram": "Instagram", "youtube": "YouTube", "facebook": "Facebook"}
 FLAG_TEXT = {"slur": "Contains a slur. Listen before you approve."}
 REFUSED = (accounts.NotAllowed, clips.Duplicate, clips.NotReady, posting.NotPosted, NotSaved, ValueError)
 SIGN_IN_MINUTES = 15
+LOOK_EVERY = timedelta(minutes=30)
 GO_TO = {"/approve": "/#approve", "/reject": "/#approve", "/google-app": "/#accounts", "/meta-app": "/#accounts",
-         "/live-on": "/#accounts", "/live-off": "/#accounts", "/switch-off": "/#accounts"}
+         "/live-on": "/#accounts", "/live-off": "/#accounts", "/switch-off": "/#accounts",
+         "/look": "/#streams", "/add-source": "/#streams", "/remove-source": "/#streams", "/find-again": "/#streams",
+         "/keep-moment": "/#moments", "/drop-moment": "/#moments"}
 GOOGLE_STEPS = (
     '<ol><li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer">'
     "Google's quick setup</a>, signed in as the Google account that owns the channel. Make a <b>Desktop app</b> client.</li>"
@@ -52,11 +58,11 @@ STYLE = """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:24px 20px 60px}
 header{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header h1{font-size:22px;margin:0;flex:1}
-h1{font-size:22px}h2{font-size:16px;margin:34px 0 10px}h3{font-size:15px;margin:0}p{margin:0}.soft{color:var(--soft)}.warn{color:var(--warn);font-weight:600}
+h1{font-size:22px}h2{font-size:16px;margin:34px 0 10px}h3{font-size:15px;margin:0}p{margin:0;overflow-wrap:anywhere}.soft{color:var(--soft)}.warn{color:var(--warn);font-weight:600}
 .note{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--card);border-radius:8px;padding:10px 14px;margin-top:16px}[role=status]{position:sticky;top:8px;z-index:1}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
 .card,.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
-.card{display:flex;flex-direction:column;gap:9px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.row>:first-child{flex:1;min-width:220px}
+.wide-picture video{aspect-ratio:16/9}.card{display:flex;flex-direction:column;gap:9px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.row>:first-child{flex:1;min-width:220px}
 video{width:100%;aspect-ratio:9/16;max-height:420px;background:#000;border-radius:6px}
 label{display:block;font-size:13px;color:var(--soft)}input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 textarea{min-height:74px;resize:vertical}textarea[name=title]{min-height:62px}textarea[name=caption]{min-height:132px}form{display:flex;flex-direction:column;gap:9px}.inline{flex-direction:row;align-items:center}
@@ -102,7 +108,8 @@ class View:
         body.append(f'<p class="note">Scheduled posting is on for {live} account{"s" if live != 1 else ""}. Clips go out '
                     'while Clipper is running and the Mac is awake.</p>' if live else
                     '<p class="note">Scheduled posting is off for every account, so nothing goes out by itself.</p>')
-        body += [self.needs_you(sets), self.to_approve(sets), self.coming_up(), self.posted(), self.account_table(sets),
+        body += [self.needs_you(sets), self.moments(), self.to_approve(sets), self.coming_up(), self.posted(), self.streams(sets),
+                 self.account_table(sets),
                  self.add_set(), self.app_details()]
         return self.wrap("".join(body))
 
@@ -156,6 +163,66 @@ class View:
                             + (self.button("/try-again", "Try again", id=p["id"]) if p["state"] == "failed" else "") + "</div>")
         return f'<h2>Needs you ({len(rows)})</h2>' + ("".join(rows) or '<p class="soft">Nothing right now.</p>')
 
+    def moments(self) -> str:
+        """What the agent found and Claude ranked. These are parts of a stream, not finished clips yet."""
+        found, cards = finder.suggested(self.conn), []
+        if not self.conn.execute("SELECT 1 FROM moments LIMIT 1").fetchone():
+            return ""
+        for m in found[:SHOWN_AT_ONCE]:
+            flags = "".join(f'<p class="warn">{FLAG_TEXT[f]}</p>' for f in m["flags"])
+            hidden = f'<input type="hidden" name="id" value="{m["id"]}">'
+            video = m["source"].removeprefix("twitchvod-v")
+            cards.append(
+                f'<article class="card"><video src="/moment/{m["id"]}" controls playsinline preload="metadata"></video>'
+                f'<h3>{escape(m["title"])}</h3><p class="soft">{escape(m["set_name"])} · {m["end_s"] - m["start_s"]:.0f} seconds · '
+                f'score {m["score"]}</p>{flags}<p>{escape(m["why"])}</p>'
+                f'<p class="soft">Chat typed: {escape(m["chat"])}</p>'
+                f'<details><summary>What was said</summary><p>{escape(m["transcript"])}</p></details>'
+                f'<p><a href="https://www.twitch.tv/videos/{video}?t={int(m["start_s"])}s" target="_blank" rel="noreferrer">'
+                'See it on Twitch</a></p>'
+                + self.form("/keep-moment", f'{hidden}<button class="go">Approve</button>')
+                + self.form("/drop-moment", f'{hidden}<input name="reason" aria-label="Why reject" placeholder="Why not?">'
+                            '<button class="stop">Reject</button>', inline=True) + "</article>")
+        kept = self.conn.execute("SELECT count(*) FROM moments WHERE state = 'approved'").fetchone()[0]
+        more = len(found) - len(cards)
+        return (f'<h2 id="moments">Moments to approve ({len(found)})</h2>'
+                + (f'<div class="grid wide-picture">{"".join(cards)}</div>' if cards else '<p class="soft">All caught up.</p>')
+                + (f'<p class="soft" style="margin-top:12px">{more} more will appear as you clear these.</p>' if more else "")
+                + (f'<p class="soft" style="margin-top:12px">{kept} approved moment{"s" if kept != 1 else ""} waiting to be edited. '
+                   "Editing isn't built yet, so nothing is posted from here.</p>" if kept else ""))
+
+    def streams(self, sets: list[dict]) -> str:
+        checked = {r["channel"]: r for r in self.conn.execute("SELECT * FROM channel_checks")}
+        rows = ""
+        for s in sets:
+            shown = ""
+            for source in s["sources"]:
+                c = checked.get(source)
+                state = "Not checked yet" if not c else f'<span class="warn">{escape(c["problem"])}</span>' if c["problem"] \
+                    else f"Checked {show_time(c['at'])}"
+                shown += (f'<p><b>{escape(source)}</b> <span class="soft">{state}</span></p>'
+                          + self.button("/remove-source", "Stop watching", id=s["id"], source=source))
+            by_itself = ("No channel yet" if not s["sources"] else "Checked every half hour" if s["on"] else
+                         "Checked only when you press Look now, until this set is on")
+            rows += (f'<div class="row"><div><h3>{escape(s["name"])}</h3><p class="soft">{by_itself}</p>{shown}</div>'
+                     + self.form("/add-source", f'<input type="hidden" name="id" value="{s["id"]}"><input name="source" required '
+                                 f'aria-label="Twitch channel for {escape(s["name"])}" placeholder="twitch.tv/name">'
+                                 "<button>Watch channel</button>", inline=True)
+                     + (self.button("/look", "Look now", "go", id=s["id"]) if s["sources"] else "") + "</div>")
+        table = ""
+        for r in self.conn.execute("SELECT s.*, (SELECT count(*) FROM moments m WHERE m.stream_id = s.id) AS picked FROM streams s "
+                                   "WHERE state != 'skipped' ORDER BY id DESC LIMIT 10"):
+            took = f' in {max(1, round(r["took_s"] / 60))} min' if r["took_s"] is not None else ""
+            state = {"found": "Waiting its turn", "working": f"{escape(r['note'] or '')}…", "failed": "Stopped",
+                     "done": f'{r["picked"]} moments{took}'}[r["state"]]
+            why = f'<br><span class="warn">{escape(r["note"])}</span>' if r["note"] and r["state"] != "working" else ""
+            again = self.button("/find-again", "Try again", id=r["id"]) if r["state"] == "failed" else ""
+            table += (f'<tr><td class="wide">{escape(r["title"])}</td><td>{escape(r["channel"])}</td><td class="wide">{state}{why}</td>'
+                      f"<td>{again}</td></tr>")
+        return f'<h2 id="streams">Streams</h2>{rows}' + (
+            f'<div class="scroll"><table><tr><th>Stream</th><th>Channel</th><th>Status</th><th></th></tr>{table}</table></div>'
+            if table else '<p class="soft">No streams yet. Add a Twitch channel and press Look now.</p>')
+
     def to_approve(self, sets: list[dict]) -> str:
         names, queue = {s["id"]: s["name"] for s in sets}, clips.waiting(self.conn)
         cards = []
@@ -171,7 +238,7 @@ class View:
                 + self.form("/reject", f'{hidden}<input name="reason" aria-label="Why reject" placeholder="Why not?">'
                             '<button class="stop">Reject</button>', inline=True) + "</article>")
         more = len(queue) - len(cards)
-        return (f'<h2 id="approve">To approve ({len(queue)})</h2>'
+        return (f'<h2 id="approve">Finished clips to approve ({len(queue)})</h2>'
                 + (f'<div class="grid">{"".join(cards)}</div>' if cards else '<p class="soft">All caught up.</p>')
                 + (f'<p class="soft" style="margin-top:12px">{more} more will appear as you clear these.</p>' if more else ""))
 
@@ -307,6 +374,16 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
         return accounts.switch_off(conn, number)
     if path == "/add-account":
         return accounts.add_account(conn, number, f.get("platform", ""), f.get("handle", ""))
+    if path == "/add-source":
+        return accounts.add_source(conn, number, f.get("source", ""))
+    if path == "/remove-source":
+        return accounts.remove_source(conn, number, f.get("source", ""))
+    if path == "/keep-moment":
+        return finder.approve(conn, number)
+    if path == "/drop-moment":
+        return finder.reject(conn, number, f.get("reason", ""))
+    if path == "/find-again":
+        return finder.try_again(conn, number)
     if path == "/live-on":
         return accounts.set_live(conn, number, True)
     if path == "/live-off":
@@ -352,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._from_this_mac():
             return
-        video = re.fullmatch(r"/video/(\d+)", self.path)
+        video = re.fullmatch(r"/(video|moment)/(\d+)", self.path)
         test = re.fullmatch(r"/test/(\d+)", self.path)
         back = re.fullmatch(r"/signed-in/(youtube|meta)", urlsplit(self.path).path)
         if self.path != "/" and not (video or test or back):
@@ -360,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
         conn = db.connect(self.server.db_path)
         try:
             if video:
-                return self._video(conn, int(video[1]))
+                return self._video(conn, video[1], int(video[2]))
             if back:
                 asked = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
                 try:
@@ -388,11 +465,12 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
-    def _video(self, conn: sqlite3.Connection, clip_id: int) -> None:
+    def _video(self, conn: sqlite3.Connection, kind: str, number: int) -> None:
+        row = conn.execute(f"SELECT path FROM {'clips' if kind == 'video' else 'moments'} WHERE id = ?", (number,)).fetchone()
         try:
-            path = Path(clips.get(conn, clip_id)["path"])
+            path = Path(row["path"])
             size = path.stat().st_size
-        except (clips.NotReady, OSError):
+        except (TypeError, OSError):
             return self._send(404, b"Not found")
         first, last, status = 0, size - 1, 200
         asked = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
@@ -451,16 +529,19 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, db_path: Path, port: int, clock: Callable[[], datetime], keys, youtube: YouTube, meta: Meta):
+    def __init__(self, db_path: Path, port: int, clock: Callable[[], datetime], keys, youtube: YouTube, meta: Meta,
+                 find: finder.Finder):
         super().__init__(("127.0.0.1", port), Handler)
         self.db_path, self.clock, self.keys, self.youtube, self.meta = db_path, clock, keys, youtube, meta
         self.poster = posting.Poster({"youtube": youtube, "instagram": meta.instagram, "facebook": meta.facebook})
+        self.find, self.asked, self.looked, self.wake = find, set(), None, threading.Event()
         self.key = secrets.token_urlsafe(24)
         self.message: str | None = None
         self.sign_ins: dict[str, dict] = {}
         self.one_at_a_time = threading.Lock()
         conn = db.connect(db_path)
         posting.recover(conn)
+        finder.recover(conn)
         conn.close()
 
     # ------------------------------------------------------------ buttons that need the platforms
@@ -487,6 +568,15 @@ class Server(ThreadingHTTPServer):
             self.poster.check(conn, number)
             threading.Thread(target=self._send_one, args=(number, f["visibility"]), daemon=True).start()
             return True, "Sending the test clip. Reload in a minute to see how it went."
+        if path == "/look":
+            s = next((s for s in accounts.list_sets(conn) if s["id"] == number), None)
+            if not s or not s["sources"]:
+                raise accounts.NotAllowed("Add a Twitch channel to this set first.")
+            if accounts.is_paused(conn):
+                raise accounts.NotAllowed("Everything is paused. Resume first.")
+            self.asked.add(number)
+            self.wake.set()
+            return True, "Looking for new streams. A long one can take a while. Reload to see how far it is."
         if path == "/settle":
             return True, posting.settle(conn, number, f.get("there") == "yes", self.clock())
         if path == "/try-again":
@@ -564,7 +654,35 @@ class Server(ThreadingHTTPServer):
             time.sleep(every)
 
 
+    # ------------------------------------------------------------ finding
+    def find_once(self) -> None:
+        """Look where the owner asked, look everywhere if it is time, then work through one stream."""
+        conn = db.connect(self.db_path)
+        try:
+            while self.asked:
+                self.find.watch(conn, self.clock(), self.asked.pop())
+            if self.looked is None or self.clock() - self.looked >= LOOK_EVERY:
+                self.looked = self.clock()
+                self.find.watch(conn, self.looked)
+            self.find.work(conn, self.clock())
+        except accounts.NotAllowed as e:
+            self.message = str(e)
+        finally:
+            conn.close()
+
+    def run_finder(self, every: float = 60) -> None:
+        while True:
+            self.wake.clear()
+            try:
+                self.find_once()
+            except Exception as e:  # one bad look must not end the watching
+                self.message = f"Looking for streams hit a problem ({type(e).__name__}). It tries again every minute."
+            if not self.asked:
+                self.wake.wait(every)
+
+
 def make_server(db_path: Path, port: int = 8420, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                keys=None, youtube: YouTube | None = None, meta: Meta | None = None) -> Server:
+                keys=None, youtube: YouTube | None = None, meta: Meta | None = None, find: finder.Finder | None = None) -> Server:
     keys = keys or Keychain()
-    return Server(db_path, port, clock, keys, youtube or YouTube(keys), meta or Meta(keys))
+    find = find or finder.Finder(Twitch(), Media(), Picker(), db_path.parent / "streams")
+    return Server(db_path, port, clock, keys, youtube or YouTube(keys), meta or Meta(keys), find)

@@ -113,3 +113,21 @@ def test_added_account_follows_the_same_rules(conn):
         accounts.add_account(conn, b, "tiktok", "b")
     with pytest.raises(ValueError):
         accounts.add_account(conn, b, "youtube", " @ ")
+
+
+def test_channels_can_be_added_and_taken_away_later(conn):
+    s = accounts.add_set(conn, "A", [], {})
+    accounts.add_source(conn, s, "https://www.twitch.tv/Some_One")
+    accounts.add_source(conn, s, "twitch.tv/some_one")
+    assert accounts.list_sets(conn)[0]["sources"] == ["twitch.tv/some_one"]
+    with pytest.raises(ValueError, match="Twitch"):
+        accounts.add_source(conn, s, "youtube.com/@a")
+    accounts.remove_source(conn, s, "twitch.tv/some_one")
+    assert accounts.list_sets(conn)[0]["sources"] == []
+
+
+def test_a_channel_belongs_to_one_set(conn):
+    accounts.add_set(conn, "A", ["twitch.tv/x"], {})
+    b = accounts.add_set(conn, "B", [], {})
+    with pytest.raises(accounts.NotAllowed, match="another set"):
+        accounts.add_source(conn, b, "twitch.tv/X")

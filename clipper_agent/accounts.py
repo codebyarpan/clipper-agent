@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from . import twitch
+
 PLATFORMS = ("instagram", "youtube", "facebook")
 STEPS = (3, 6, 10)
 
@@ -59,6 +61,23 @@ def add_account(conn: sqlite3.Connection, set_id: int, platform: str, handle: st
             conn.execute("INSERT INTO accounts (set_id, platform, handle) VALUES (?, ?, ?)", (set_id, platform, handle))
     except sqlite3.IntegrityError as e:
         raise NotAllowed("That account is already in use, or this set already has one there.") from e
+
+
+def add_source(conn: sqlite3.Connection, set_id: int, typed: str) -> None:
+    channel = twitch.channel(typed)
+    other = conn.execute("SELECT 1 FROM set_sources WHERE lower(source) = ? AND set_id != ?", (channel, set_id)).fetchone()
+    if other:
+        raise NotAllowed("That channel is already watched for another set.")
+    try:
+        with conn:
+            conn.execute("INSERT OR IGNORE INTO set_sources VALUES (?, ?)", (set_id, channel))
+    except sqlite3.IntegrityError as e:
+        raise NotAllowed("No such set.") from e
+
+
+def remove_source(conn: sqlite3.Connection, set_id: int, source: str) -> None:
+    with conn:
+        conn.execute("DELETE FROM set_sources WHERE set_id = ? AND source = ?", (set_id, source))
 
 
 def set_permission(conn: sqlite3.Connection, set_id: int, permission: str) -> None:

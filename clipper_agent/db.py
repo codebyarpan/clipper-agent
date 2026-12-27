@@ -44,6 +44,33 @@ CREATE TABLE IF NOT EXISTS clips (
   state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'approved', 'rejected')),
   reject_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS channel_checks (channel TEXT PRIMARY KEY, at TEXT NOT NULL, problem TEXT);
+CREATE TABLE IF NOT EXISTS streams (
+  id INTEGER PRIMARY KEY,
+  set_id INTEGER NOT NULL REFERENCES account_sets(id),
+  channel TEXT NOT NULL,
+  source TEXT NOT NULL UNIQUE,        -- the same name the clips made from it carry
+  title TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('found', 'working', 'done', 'failed', 'skipped')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  not_before TEXT,                    -- a failed try waits until then
+  note TEXT,                          -- the step it is on, or why it stopped
+  took_s INTEGER
+);
+CREATE TABLE IF NOT EXISTS moments (
+  id INTEGER PRIMARY KEY,
+  stream_id INTEGER NOT NULL REFERENCES streams(id),
+  start_s REAL NOT NULL,
+  end_s REAL NOT NULL,
+  title TEXT NOT NULL,
+  why TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  transcript TEXT NOT NULL,
+  chat TEXT NOT NULL,
+  path TEXT NOT NULL,                 -- a small preview, not the finished clip
+  state TEXT NOT NULL DEFAULT 'suggested' CHECK (state IN ('suggested', 'approved', 'rejected')),
+  reject_reason TEXT
+);
 """
 # UNIQUE (clip_id, platform) is the never-twice rule: one clip, one post per platform, ever.
 # "posting" is claimed before anything is sent. "unsure" means it may be public: only the owner can settle it.
