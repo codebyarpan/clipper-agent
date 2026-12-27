@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and tried on saved files from one real stream. It still needs one run straight from Twitch.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish.
 
 ## What it is for
 
@@ -39,7 +39,7 @@ Rows marked **agreed** were chosen by the owner. The rest are proposals and can 
 | Clip accounts are losing reach | Instagram [stopped recommending accounts that mostly repost](https://techcrunch.com/2026/04/30/instagram-restricts-reach-of-content-aggregators-in-new-crackdown/). YouTube Shorts [reportedly did the same](https://www.dexerto.com/youtube/youtube-cracks-down-on-clipping-channels-in-shorts-update-prioritizing-original-content-3415700/) | Every clip gets narration that adds something. Nobody can promise this is enough, so it is measured before scaling |
 | One ban can take everything | A YouTube termination [covers all of the owner's channels](https://support.google.com/youtube/answer/2802168), and the spam policy [names coordinated networks of channels](https://support.google.com/youtube/answer/2801973) | A clip is never posted twice on the same platform. Any warning on one account pauses all of that platform's accounts |
 | Copyright strikes | Clipping a streamer without permission risks strikes on every linked channel | An account can only be switched on with a campaign or written clip permission recorded against it |
-| 10 streamers is a lot of video | Past jobs took about 1 to 1.5 hours to download and transcribe a 4.5 to 7 hour stream. Ten a day could fill 10 to 15 hours | Read chat first, then transcribe only around the peaks. In stage 4 a 4.5 hour stream needed about 47 minutes of listening. Reading chat takes about a minute per hour of stream. The full time is still to be measured |
+| 10 streamers is a lot of video | Past jobs took about 1 to 1.5 hours to download and transcribe a 4.5 to 7 hour stream. Ten a day could fill 10 to 15 hours | Read chat first, then transcribe only around the peaks. In stage 4 a 4.5 hour stream needed about 47 minutes of listening. A 6.7 hour stream took 22 minutes from start to finish: 7 to read chat, 14 to listen, 1 for the rest. Ten like that would take under 4 hours |
 | Framing was manual | All 28 earlier clips had the face and gameplay areas set by hand | The agent looks at a few frames and sets the areas itself. Unsure ones are flagged for you |
 | The Mac may be asleep | Posting slots include 1:30am and 6:30am India time | Upload ahead where the platform can hold a scheduled post. A missed slot moves to the next free one and never bunches up |
 | Disk space | Earlier jobs used 240 to 660 MB each | Downloaded video is deleted a week after its clips are posted |

@@ -3,7 +3,7 @@
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
 **Working now:** finding moments in finished Twitch streams, the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
-**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments was tried with a real stream's chat, speech and Claude, but fetching sound and previews straight from Twitch has not been tried yet.
+**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions.
 **Not built yet:** turning an approved moment into a finished vertical clip, narration and view counts.
 
 See [the plan](docs/PLAN.md) for what comes next.
