@@ -150,3 +150,13 @@ def test_clearing_clips_keeps_your_place_on_the_page(page, clip):
     assert page.press("/approve", id=clip, title="T", caption="").headers["Location"] == "/#approve"
     assert page.press("/reject", id=clip, reason="").headers["Location"] == "/#approve"
     assert page.press("/pause").headers["Location"] == "/"
+
+
+def test_missing_accounts_can_be_added_from_the_page(page, store):
+    s = accounts.add_set(store, "Streamer D", [], {"instagram": "d"}, "Campaign")
+    html = page.html()
+    assert 'aria-label="YouTube account for Streamer D"' in html
+    assert 'aria-label="Instagram account for Streamer D"' not in html
+    page.press("/add-account", id=s, platform="youtube", handle="@d_shorts")
+    assert ("youtube", "d_shorts") in [(a["platform"], a["handle"]) for a in accounts.list_sets(store)[0]["accounts"]]
+    assert 'aria-label="YouTube account for Streamer D"' not in page.html()

@@ -48,6 +48,19 @@ def add_set(conn: sqlite3.Connection, name: str, sources: list[str], handles: di
     return set_id
 
 
+def add_account(conn: sqlite3.Connection, set_id: int, platform: str, handle: str) -> None:
+    handle = handle.strip().lstrip("@").strip()
+    if platform not in PLATFORMS:
+        raise ValueError(f"unknown platform: {platform}")
+    if not handle:
+        raise ValueError("Type the account name.")
+    try:
+        with conn:
+            conn.execute("INSERT INTO accounts (set_id, platform, handle) VALUES (?, ?, ?)", (set_id, platform, handle))
+    except sqlite3.IntegrityError as e:
+        raise NotAllowed("That account is already in use, or this set already has one there.") from e
+
+
 def set_permission(conn: sqlite3.Connection, set_id: int, permission: str) -> None:
     with conn:
         conn.execute("UPDATE account_sets SET permission = ? WHERE id = ?", (permission.strip() or None, set_id))

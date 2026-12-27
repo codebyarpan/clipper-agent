@@ -86,7 +86,7 @@ class View:
                         + self.button("/clear-warning", "I fixed it", platform=platform) + "</div>")
         for s in sets:
             name = escape(s["name"])
-            missing = [NAMES[p] for p in accounts.PLATFORMS if p not in {a["platform"] for a in s["accounts"]}]
+            missing = [p for p in accounts.PLATFORMS if p not in {a["platform"] for a in s["accounts"]}]
             if not s["permission"]:
                 rows.append(f'<div class="row"><p><b>{name}</b> needs its campaign, or proof the streamer allows clips.</p>'
                             + self.form("/permission", f'<input type="hidden" name="id" value="{s["id"]}">'
@@ -96,7 +96,12 @@ class View:
                 rows.append(f'<div class="row"><p><b>{name}</b> is ready to switch on.</p>'
                             + self.button("/switch-on", "Switch on", "go", id=s["id"]) + "</div>")
             if missing:
-                rows.append(f'<div class="row"><p><b>{name}</b> has no account for {" or ".join(missing)} yet.</p></div>')
+                boxes = "".join(self.form(
+                    "/add-account", f'<input type="hidden" name="id" value="{s["id"]}">'
+                    f'<input type="hidden" name="platform" value="{p}"><input name="handle" required '
+                    f'aria-label="{NAMES[p]} account for {name}" placeholder="{NAMES[p]} @name"><button>Add</button>',
+                    inline=True) for p in missing)
+                rows.append(f'<div class="row"><p><b>{name}</b> has no account here yet:</p>{boxes}</div>')
         failed = self.conn.execute("SELECT p.platform, p.error, c.title FROM posts p JOIN clips c ON c.id = p.clip_id "
                                    "WHERE p.state = 'failed' ORDER BY p.id")
         for p in failed:
@@ -172,6 +177,8 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
         return accounts.switch_on(conn, number)
     if path == "/switch-off":
         return accounts.switch_off(conn, number)
+    if path == "/add-account":
+        return accounts.add_account(conn, number, f.get("platform", ""), f.get("handle", ""))
     if path == "/permission":
         return accounts.set_permission(conn, number, f.get("permission", ""))
     if path == "/clear-warning":

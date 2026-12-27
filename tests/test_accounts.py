@@ -93,3 +93,23 @@ def test_pause_survives_a_restart(tmp_path):
     accounts.resume_all(again)
     assert accounts.is_paused(again) is False
     again.close()
+
+
+def test_account_can_be_added_to_a_set_later(conn):
+    i = accounts.add_set(conn, "A", ["a"], {"instagram": "a_clips"})
+    accounts.add_account(conn, i, "youtube", " @a_shorts ")
+    assert {a["platform"]: a["handle"] for a in accounts.list_sets(conn)[0]["accounts"]} == {
+        "instagram": "a_clips", "youtube": "a_shorts"}
+
+
+def test_added_account_follows_the_same_rules(conn):
+    a = accounts.add_set(conn, "A", ["a"], {"instagram": "clips"})
+    b = accounts.add_set(conn, "B", ["b"], {})
+    with pytest.raises(accounts.NotAllowed):
+        accounts.add_account(conn, b, "instagram", "CLIPS")  # already used by A
+    with pytest.raises(accounts.NotAllowed):
+        accounts.add_account(conn, a, "instagram", "second")  # A already has one
+    with pytest.raises(ValueError):
+        accounts.add_account(conn, b, "tiktok", "b")
+    with pytest.raises(ValueError):
+        accounts.add_account(conn, b, "youtube", " @ ")
