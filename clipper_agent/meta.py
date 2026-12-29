@@ -2,6 +2,8 @@
 
 https://developers.facebook.com/documentation/instagram-platform/content-publishing/resumable-uploads
 https://developers.facebook.com/documentation/video-api/guides/reels-publishing
+https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights
+https://developers.facebook.com/docs/graph-api/reference/video/video_insights/
 """
 from __future__ import annotations
 
@@ -12,10 +14,11 @@ from urllib.parse import urlencode
 
 from .net import Reply, Unreachable, call, post_form
 from .posting import NotPosted, Unsure
+from .stats import Seen, number
 
 VERSION = "v27.0"
 SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic",
-          "instagram_content_publish")
+          "instagram_content_publish", "instagram_manage_insights", "read_insights")
 BUSY = {1, 2, 4, 17, 32, 613}
 OFFLINE = "Could not reach Meta."
 
@@ -37,6 +40,8 @@ def refused(r: Reply) -> NotPosted:
         return NotPosted("Sign in to Facebook again.", sign_in=True)
     if code == 368:
         return NotPosted(why, warning=True)
+    if code == 100 and error.get("error_subcode") == 33:
+        return NotPosted(why, gone=True)
     return NotPosted(why, retry=r.status >= 500 or code in BUSY or bool(error.get("is_transient") or error.get("retriable")))
 
 
@@ -120,11 +125,46 @@ class Meta:
             raise refused(r)
         return r
 
+    def stats(self, ids: list[str], token: str, fields: str, insights: str, metrics: tuple[str, ...]) -> dict[str, Seen]:
+        """Each reel's numbers. What concerns the whole account is raised; what concerns one reel is kept to that reel."""
+        found = {}
+        for i in ids:
+            trouble = None
+            try:
+                try:
+                    if _matched(self.ask("GET", f"/{i}?fields={fields}", token).json().get("copyright_check_information")):
+                        trouble = "Meta matched it to someone's copyright. It may be muted or blocked."
+                except NotPosted as e:
+                    if e.sign_in or e.warning or e.retry or e.gone:
+                        raise
+                views, likes, comments = _values(self.ask("GET", f"/{i}/{insights}?metric={','.join(filter(None, metrics))}", token).json(), metrics)
+                found[i] = Seen(views, likes, comments, trouble=trouble)
+            except NotPosted as e:
+                if e.sign_in or e.warning or e.retry:
+                    raise
+                found[i] = Seen(public=False, gone=True) if e.gone else Seen(trouble=trouble, unread=str(e))
+        return found
+
     def look(self, path: str, token: str) -> dict:
         try:
             return self.ask("GET", path, token).json()
         except NotPosted:
             return {}
+
+
+def _matched(check: object) -> bool:
+    if not isinstance(check, dict):
+        return False
+    return bool(check.get("matches_found")) or _matched(check.get("status"))
+
+
+def _values(answer: dict, metrics: tuple[str, ...]) -> list[int | None]:
+    """Meta gives a total in one of two shapes, and leaves out what it doesn't know yet."""
+    got = {}
+    for m in answer.get("data") or []:
+        value = m["values"][0].get("value") if m.get("values") else (m.get("total_value") or {}).get("value")
+        got[m.get("name")] = sum(value.values()) if isinstance(value, dict) else number(value)
+    return [got.get(name) for name in metrics]
 
 
 def only_public(visibility: str) -> None:
@@ -135,6 +175,10 @@ def only_public(visibility: str) -> None:
 class Instagram:
     def __init__(self, meta: Meta):
         self.meta = meta
+
+    def stats(self, account_id: str, ids: list[str]) -> dict[str, Seen]:
+        return self.meta.stats(ids, self.meta.token("instagram", account_id), "id,copyright_check_information", "insights",
+                               ("views", "likes", "comments"))
 
     def send(self, account_id: str, path: Path, title: str, caption: str, visibility: str) -> tuple[str, str]:
         only_public(visibility)
@@ -165,6 +209,10 @@ class Instagram:
 class Facebook:
     def __init__(self, meta: Meta):
         self.meta = meta
+
+    def stats(self, account_id: str, ids: list[str]) -> dict[str, Seen]:
+        return self.meta.stats(ids, self.meta.token("facebook", account_id), "status,copyright_check_information", "video_insights",
+                               ("fb_reels_total_plays", "post_video_likes_by_reaction_type", ""))
 
     def send(self, account_id: str, path: Path, title: str, caption: str, visibility: str) -> tuple[str, str]:
         only_public(visibility)

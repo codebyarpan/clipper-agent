@@ -14,9 +14,10 @@ MAX_ATTEMPTS = 3
 class NotPosted(Exception):
     """It certainly did not go out. The message is shown to the owner."""
 
-    def __init__(self, message: str, retry: bool = False, sign_in: bool = False, warning: bool = False):
+    def __init__(self, message: str, retry: bool = False, sign_in: bool = False, warning: bool = False,
+                 gone: bool = False):
         super().__init__(message)
-        self.retry, self.sign_in, self.warning = retry, sign_in, warning
+        self.retry, self.sign_in, self.warning, self.gone = retry, sign_in, warning, gone
 
 
 class Unsure(Exception):
@@ -71,7 +72,7 @@ class Poster:
         except Exception as e:  # anything unexpected might have happened after it went out
             text = str(e) if isinstance(e, Unsure) else f"Something unexpected happened ({type(e).__name__})."
             return self._finish(conn, post_id, "unsure", text)
-        schedule.mark_posted(conn, post_id, remote_id, url)
+        schedule.mark_posted(conn, post_id, remote_id, url, visibility == "public")
         with conn:
             conn.execute("UPDATE posts SET at = ? WHERE id = ?", (now.astimezone(timezone.utc).isoformat(), post_id))
             conn.execute("UPDATE accounts SET tested = 1 WHERE id = ?", (p["account_id"],))

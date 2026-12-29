@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import accounts, checks, moments, twitch
+from . import accounts, checks, learning, moments, twitch
 from .clips import MAX_OVERLAP
 from .media import Media
 from .picker import Pick, Picker
@@ -149,7 +149,7 @@ class Finder:
         step(f"Listening to {len(peaks)} moments")
         speech = self.media.speech(parts, [m.end - m.start for m in peaks])
         step("Claude is choosing")
-        picks = [p for p in self.picker.pick(stream.title, s["channel"], peaks, speech) if not self._used(conn, s["source"], p)]
+        picks = [p for p in self.picker.pick(stream.title, s["channel"], peaks, speech, learning.history(conn, s["set_id"])) if not self._used(conn, s["source"], p)]
         if not picks:
             return "Nothing in this stream was good enough to suggest."
         step(f"Saving {len(picks)} previews")

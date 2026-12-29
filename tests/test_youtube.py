@@ -107,3 +107,62 @@ def test_finishing_sign_in_says_which_channel_it_is(yt, platform):
     platform.on("POST", "/token", (200, {"access_token": "a", "refresh_token": "r9"}))
     platform.on("GET", "/youtube/v3/channels", (200, {"items": [{"id": "UC9", "snippet": {"title": "A", "customUrl": "@a_clips"}}]}))
     assert yt.finish("code", "http://127.0.0.1:1/x", "ver") == ("UC9", "a_clips", {"refresh": "r9"})
+
+
+VIDEOS = "/youtube/v3/videos"
+
+
+def video_row(vid="v1", views="1200", privacy="public", upload="processed", **more):
+    status = {"privacyStatus": privacy, "uploadStatus": upload, **more.pop("status", {})}
+    return {"id": vid, "statistics": {"viewCount": views, "likeCount": "30", "commentCount": "4"}, "status": status, "contentDetails": more}
+
+
+def test_views_come_with_how_the_video_stands(yt, platform):
+    platform.on("GET", VIDEOS, (200, {"items": [video_row(), video_row("v2", "7", "private")]}))
+    seen = yt.stats("UC1", ["v1", "v2", "v3"])
+    assert (seen["v1"].views, seen["v1"].likes, seen["v1"].comments, seen["v1"].public, seen["v1"].trouble) == (1200, 30, 4, True, None)
+    assert (seen["v2"].views, seen["v2"].public) == (7, False)
+    assert seen["v3"].gone and not seen["v3"].public  # YouTube leaves out what is no longer there
+    [asked] = platform.calls("GET", VIDEOS)
+    assert asked["query"]["id"] == "v1,v2,v3" and asked["headers"]["authorization"] == "Bearer fresh"
+
+
+def test_youtube_is_asked_for_50_videos_at_a_time(yt, platform):
+    platform.on("GET", VIDEOS, (200, {"items": []}))
+    yt.stats("UC1", [f"v{n}" for n in range(51)])
+    assert [len(c["query"]["id"].split(",")) for c in platform.calls("GET", VIDEOS)] == [50, 1]
+
+
+@pytest.mark.parametrize("row, words, warning, public", [
+    (video_row(upload="rejected", status={"rejectionReason": "copyright"}), "copyright", True, False),
+    (video_row(upload="rejected", status={"rejectionReason": "length"}), "too long", False, False),
+    (video_row(upload="failed", status={"failureReason": "codec"}), "could not process", False, False),
+    (video_row(contentRating={"ytRating": "ytAgeRestricted"}), "adults", False, True),
+    (video_row(regionRestriction={"blocked": ["US", "CA"]}), "blocked in 2 countries", False, True),
+    (video_row(regionRestriction={"allowed": []}), "blocked everywhere", False, True),
+    (video_row(regionRestriction={"allowed": ["IN"]}), "only be watched in 1 country", False, True),
+    (video_row(regionRestriction={"blocked": []}), None, False, True)])
+def test_what_youtube_did_to_a_video_is_said_plainly(yt, platform, row, words, warning, public):
+    platform.on("GET", VIDEOS, (200, {"items": [row]}))
+    v = yt.stats("UC1", ["v1"])["v1"]
+    assert (words in v.trouble) if words else v.trouble is None
+    assert (v.warning, v.public) == (warning, public)
+
+
+def test_hidden_or_missing_counts_are_unknown_not_zero(yt, platform):
+    row = video_row()
+    row["statistics"] = {}
+    platform.on("GET", VIDEOS, (200, {"items": [row]}))
+    v = yt.stats("UC1", ["v1"])["v1"]
+    assert (v.views, v.likes, v.comments) == (None, None, None)
+
+
+def test_an_answer_without_a_list_is_never_read_as_every_video_gone(yt, platform):
+    platform.on("GET", VIDEOS, (200, {}))
+    with pytest.raises(NotPosted) as e:
+        yt.stats("UC1", ["v1"])
+    assert e.value.retry
+    platform.on("GET", VIDEOS, (403, {"error": {"message": "Closed", "errors": [{"reason": "channelSuspended"}]}}))
+    with pytest.raises(NotPosted) as e:
+        yt.stats("UC1", ["v1"])
+    assert e.value.warning

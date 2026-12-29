@@ -46,7 +46,8 @@ class Stand:
         assert all(p.is_file() for p, _ in parts)
         return [[Line(offset, offset + 5, "words")] for _, offset in parts]
 
-    def pick(self, title, channel, moments, speech):
+    def pick(self, title, channel, moments, speech, history):
+        self.history = history
         self._maybe_break("claude")
         return self.picks
 
@@ -223,3 +224,12 @@ def test_speech_with_a_slur_is_flagged(conn, find, stand, on):
     find.watch(conn, NOW)
     find.work(conn, NOW)
     assert finder.suggested(conn)[0]["flags"] == ["slur"]
+
+
+def test_claude_hears_what_the_owner_turned_down_before(conn, on, find, stand, tmp_path):
+    f = tmp_path / "old.mp4"
+    f.write_bytes(b"old")
+    clips.reject(conn, clips.add(conn, clips.NewClip(on, "old", 0, 30, f, "A kiss")), "too weird")
+    find.watch(conn, NOW)
+    find.work(conn, NOW)
+    assert "too weird" in stand.history

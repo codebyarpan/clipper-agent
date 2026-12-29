@@ -26,7 +26,7 @@ Use the same project for all your channels. Google allows one project per app.
 2. In Instagram's settings, switch to a creator or business account and connect it to that Page. You need full control of the Page.
 3. At [Meta for Developers](https://developers.facebook.com/apps), press **Create App**. Choose the use case **Other**, then the type **Business**.
 4. Add **Facebook Login for Business** to the app. In its settings, add `http://localhost:8420/signed-in/meta` under Valid OAuth redirect URIs.
-5. Still there, create a configuration with a **User access token** and these permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`. Copy its configuration ID.
+5. Still there, create a configuration with a **User access token** and these permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `read_insights`. The last two only read view counts. Copy its configuration ID.
 6. **Clipper:** open **Meta app details**, paste the app ID, the secret and the configuration ID, and press **Save**.
 7. **Clipper:** add the Instagram @name and the Facebook Page's name to the set, press **Sign in** next to either, and allow that Page. One sign-in connects both.
 

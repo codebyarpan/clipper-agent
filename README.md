@@ -2,9 +2,9 @@
 
 Turns finished livestreams into short vertical clips, posts them to your own accounts after you approve them, and shows how each account is doing on one page.
 
-**Working now:** finding moments in finished Twitch streams, editing the ones you approve into vertical clips with captions and a short narration, the clip queue, the schedule, the approval page, and posting to YouTube, Instagram and Facebook.
-**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions. Editing has made 2 clips from full-quality Twitch video, and 11 trial clips from saved video.
-**Not built yet:** view counts, and learning from which clips do well.
+**Working now:** finding moments in finished Twitch streams, editing the ones you approve into vertical clips with captions and a short narration, the clip queue, the schedule, the approval page, posting to YouTube, Instagram and Facebook, daily view counts, warnings, and a list of links to submit to campaigns.
+**Tried for real:** one private test upload to YouTube, on 27 December 2026. Instagram and Facebook have only been tested against stand-ins. Finding moments has run on one real 6.7 hour Twitch stream, which took 22 minutes and gave 7 suggestions. Editing has made 2 clips from full-quality Twitch video, and 11 trial clips from saved video. View counts have been read for real from that one private YouTube video.
+**Not built yet:** letting a trusted account post without your approval.
 
 See [the plan](docs/PLAN.md) for what comes next.
 
@@ -78,6 +78,16 @@ When you approve a moment on the page:
 5. It waits under Finished clips to approve. **Change the video** lets you rewrite the title or narration, or show the whole picture, and make it again.
 
 Narration only plays beside the moment, never over it. Each set has **Campaign rules** for required tags, longest clip, words to avoid and whether narration is allowed.
+
+## Views, warnings and links
+
+Once a day, while Clipper is running, it reads the views, likes and comments of every post from the last 90 days. **Check now** reads them again.
+
+- **Warnings:** if a platform removes a post, a post disappears, or a public one turns private, every account on that platform is paused until you press **I fixed it**. A block in some countries, an age limit or a copyright match is shown, but pauses nothing.
+- **Strikes:** no app like this one can read YouTube strikes or warning emails. If you get one, use **I got a warning or strike** under Accounts, which pauses that platform.
+- **Low reach:** shown when an account's last 3 posts got under 30% of what is usual for it.
+- **Links:** public posts wait under the campaign they went out for. Copy them, hand them in yourself, then press **I submitted these**.
+- **Learning:** when Claude picks moments, it sees what you turned down and why. Once an account has 6 clips that are 3 days old, it also sees which did best and worst.
 
 ## Tests
 

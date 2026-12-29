@@ -63,7 +63,7 @@ def test_what_was_said_on_stream_cannot_change_the_page(page, store, a, stand):
     stand.picks = [Pick(1760, 1800, "<script>x</script>", "<b>w", 90, "<img src=x>", "<i>")]
     page.press("/look", id=a)
     page.server.find_once()
-    assert not re.search(r"<script|<img|<b>w|<i>", page.html())
+    assert not re.search(r"<script>|<img|<b>w|<i>", page.html())
 
 
 def test_channels_are_added_and_removed_on_the_page(page, store):

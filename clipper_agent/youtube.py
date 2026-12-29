@@ -13,10 +13,41 @@ from urllib.parse import urlencode
 
 from .net import Reply, Unreachable, call, post_form
 from .posting import NotPosted, Unsure
+from .stats import Seen, number
 
 SCOPES = ("https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly")
 ENTERTAINMENT = "24"
 OFFLINE = "Could not reach YouTube."
+AT_ONCE = 50
+REMOVED = {"copyright": "copyright", "claim": "a copyright claim", "trademark": "trademark", "legal": "a legal complaint",
+           "inappropriate": "it broke the community rules", "termsOfUse": "it broke the terms of use", "duplicate": "it is a duplicate",
+           "uploaderAccountSuspended": "the account is suspended", "uploaderAccountClosed": "the account is closed"}
+
+
+def _countries(n: int) -> str:
+    return f"{n} countr{'y' if n == 1 else 'ies'}"
+
+
+def _seen(v: dict) -> Seen:
+    """How one video is doing, and anything YouTube has done to it."""
+    count, status, about = (v.get(k) or {} for k in ("statistics", "status", "contentDetails"))
+    public, trouble, warning = status.get("privacyStatus") == "public", None, False
+    state, why = status.get("uploadStatus"), status.get("rejectionReason")
+    where = about.get("regionRestriction") or {}
+    if state == "rejected":
+        public, warning = False, why != "length"
+        trouble = f"YouTube removed it: {REMOVED.get(why, why or 'no reason given')}." if warning else "YouTube removed it: too long."
+    elif state == "failed":
+        public, trouble = False, "YouTube could not process the video."
+    elif where.get("allowed") == []:
+        trouble = "It is blocked everywhere, usually because of a copyright claim."
+    elif where.get("allowed"):
+        trouble = f"It can only be watched in {_countries(len(where['allowed']))}, usually because of a copyright claim."
+    elif where.get("blocked"):
+        trouble = f"It is blocked in {_countries(len(where['blocked']))}, usually because of a copyright claim."
+    elif (about.get("contentRating") or {}).get("ytRating") == "ytAgeRestricted":
+        trouble = "YouTube shows it to adults only, so few people will see it."
+    return Seen(number(count.get("viewCount")), number(count.get("likeCount")), number(count.get("commentCount")), public, trouble=trouble, warning=warning)
 
 
 def text(title: str, caption: str) -> tuple[str, str]:
@@ -71,6 +102,12 @@ class YouTube:
             raise NotPosted("That Google account has no YouTube channel, or access was not allowed.", sign_in=True)
         return items[0]["id"], items[0]["snippet"].get("customUrl", "").lstrip("@"), {"refresh": t["refresh_token"]}
 
+    def _auth(self, account_id: str) -> dict[str, str]:
+        key = self.keys.get(f"youtube:{account_id}")
+        if not key:
+            raise NotPosted("Sign in to YouTube again.", sign_in=True)
+        return {"Authorization": f"Bearer {self._get_token(refresh_token=key['refresh'], grant_type='refresh_token')['access_token']}"}
+
     # ------------------------------------------------------------ posting
     def _refused(self, r: Reply) -> NotPosted:
         error = r.json().get("error")
@@ -87,10 +124,7 @@ class YouTube:
         title, caption = text(title, caption)
         if not title or len(title) > 100:
             raise NotPosted("YouTube titles must be 1 to 100 characters.")
-        key = self.keys.get(f"youtube:{account_id}")
-        if not key:
-            raise NotPosted("Sign in to YouTube again.", sign_in=True)
-        auth = {"Authorization": f"Bearer {self._get_token(refresh_token=key['refresh'], grant_type='refresh_token')['access_token']}"}
+        auth = self._auth(account_id)
         about = {"snippet": {"title": title, "description": caption, "categoryId": ENTERTAINMENT},
                  "status": {"privacyStatus": visibility, "selfDeclaredMadeForKids": False}}
         try:
@@ -108,6 +142,23 @@ class YouTube:
         if got and got != visibility:
             raise Unsure(f"YouTube made this video {got}, not {visibility}. Check it now.")
         return done["id"], f"https://www.youtube.com/shorts/{done['id']}"
+
+    def stats(self, account_id: str, ids: list[str]) -> dict[str, Seen]:
+        auth, found = self._auth(account_id), {}
+        for n in range(0, len(ids), AT_ONCE):
+            some = ids[n:n + AT_ONCE]
+            try:
+                r = call("GET", f"{self.api}/youtube/v3/videos?" + urlencode(
+                    {"part": "statistics,status,contentDetails", "id": ",".join(some), "maxResults": AT_ONCE}), auth)
+            except Unreachable:
+                raise NotPosted(OFFLINE, retry=True) from None
+            if r.status != 200:
+                raise self._refused(r)
+            items = r.json().get("items")
+            if not isinstance(items, list):
+                raise NotPosted("YouTube's answer could not be read.", retry=True)
+            found |= {i: Seen(public=False, gone=True) for i in some} | {v["id"]: _seen(v) for v in items}
+        return found
 
     def _upload(self, place: str, auth: dict, path: Path) -> Reply:
         size, reply = path.stat().st_size, None

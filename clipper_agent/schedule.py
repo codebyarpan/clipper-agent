@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from . import accounts
 
+HOME = ZoneInfo("Asia/Kolkata")
 AUDIENCE = ZoneInfo("America/New_York")
 BASE_TIME = time(19, 30)
 SPACING_MINUTES = 10  # ten sets run from 7:30pm to 9:00pm, so uploads never pile up
@@ -112,8 +113,10 @@ def upcoming(conn: sqlite3.Connection, now: datetime, days: int = 7) -> list[dic
     return [dict(r) for r in rows]
 
 
-def mark_posted(conn: sqlite3.Connection, post_id: int, remote_id: str, url: str = "") -> None:
+def mark_posted(conn: sqlite3.Connection, post_id: int, remote_id: str, url: str = "", public: bool | None = None) -> None:
     with conn:
+        conn.execute("INSERT OR IGNORE INTO post_watch (post_id, campaign, public) SELECT p.id, s.permission, ? FROM posts p "
+                     "JOIN accounts a ON a.id = p.account_id JOIN account_sets s ON s.id = a.set_id WHERE p.id = ?", (public, post_id))
         conn.execute("UPDATE posts SET state = 'posted', remote_id = ?, url = ?, error = NULL WHERE id = ?",
                      (remote_id, url, post_id))
 

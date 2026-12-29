@@ -1,6 +1,6 @@
 # Clipper agent: plan
 
-Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish. Stage 5, edit, is built and has made 2 clips from full-quality Twitch video, after 11 trial clips from video already on the Mac.
+Status: direction agreed on 27 December 2026. Stages 1 and 2 are built. Stage 3, posting, is built and a private test video has been posted to YouTube. It still needs a test on Instagram and on Facebook. Stage 4, find and pick, is built for Twitch and has run on one real stream from start to finish. Stage 5, edit, is built and has made 2 clips from full-quality Twitch video, after 11 trial clips from video already on the Mac. Stage 6, stats and learning, is built and has read one real YouTube video. It has not yet seen a public post.
 
 ## What it is for
 
@@ -65,7 +65,7 @@ Rows marked **agreed** were chosen by the owner. The rest are proposals and can 
 | Check | Automatic checks, listed below | Yes |
 | Approve | You decide on the page | Yes |
 | Post | Official platform connections only | YouTube tested. Instagram and Facebook not yet |
-| Learn | Collects views daily. Good and bad clips guide later picks | New |
+| Learn | Collects views daily. Good and bad clips, and your reasons for rejecting, guide later picks | Yes |
 
 Everything is kept in one small database on the Mac. If a step fails it is retried three times, then shown on the page with the reason. One bad stream never stops the others.
 
@@ -156,6 +156,14 @@ Before an old clip is posted for real, check that its campaign is still open and
 - **Watch for:** Claude can misread who is being talked about. Read the title and narration before you approve.
 - **Slurs:** covered in the captions, but still heard. These clips carry a warning.
 
+### Notes from stage 6
+
+- **YouTube:** one request covers 50 videos. It tells us about removals, country blocks and age limits. Strikes can only be read with a [special partner permission](https://developers.google.com/youtube/v3/docs/channels), so you report those yourself on the page.
+- **Views:** YouTube [counts a view from the first frame](https://developers.google.com/youtube/v3/revision_history), so its views are easy to get and say little about who stayed. Compare clips with each other, not with older advice about views.
+- **Instagram:** numbers can be [up to 48 hours late](https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights).
+- **Fair comparison:** clips are compared by their views at 3 days old, against what is usual for that account.
+- **Not built yet:** letting an account post by itself under the rules above. Nothing can qualify before 14 days and 20 reviewed clips.
+
 ## Go or stop
 
 After two weeks with 3 streamers, using the middle clip rather than the best one:
@@ -170,6 +178,7 @@ The existing clipper is based on [SupoClip](https://github.com/FujiwaraChoki/sup
 
 ## Still to confirm
 
+- Whether Facebook gives Reel numbers with `read_insights` alone. Its docs also list `pages_manage_engagement`, which would allow comments, so Clipper doesn't ask for it.
 - Which platforms can hold a scheduled post, so the Mac can sleep.
 - How many accounts Instagram allows per person or phone. Its help page could not be read.
 - Whether the campaign site pays to an Indian bank. Third-party guides say yes after an ID check, but no official page confirms it.

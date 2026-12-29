@@ -86,6 +86,13 @@ CREATE TABLE IF NOT EXISTS set_rules (
   longest INTEGER NOT NULL,
   avoid TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS account_checks (  -- the last time this account's numbers were read
+  account_id INTEGER PRIMARY KEY REFERENCES accounts(id),
+  at TEXT NOT NULL,
+  problem TEXT,
+  again TEXT                          -- set when it is worth trying again the same day
+);
+CREATE TABLE IF NOT EXISTS no_links (campaign TEXT PRIMARY KEY);  -- the owner said it wants no links
 """
 # UNIQUE (clip_id, platform) is the never-twice rule: one clip, one post per platform, ever.
 # "posting" is claimed before anything is sent. "unsure" means it may be public: only the owner can settle it.
@@ -103,6 +110,28 @@ CREATE TABLE IF NOT EXISTS posts (
   error TEXT,
   UNIQUE (clip_id, platform),
   UNIQUE (account_id, at)
+);
+"""
+
+
+# readings hold the platform's running total, one per post and day. post_watch is what else is known after posting.
+WATCH = """
+CREATE TABLE IF NOT EXISTS readings (
+  post_id INTEGER NOT NULL REFERENCES posts(id),
+  day TEXT NOT NULL,                  -- the owner's day, not UTC
+  views INTEGER NOT NULL,
+  likes INTEGER,
+  comments INTEGER,
+  PRIMARY KEY (post_id, day)
+);
+CREATE TABLE IF NOT EXISTS post_watch (
+  post_id INTEGER PRIMARY KEY REFERENCES posts(id),
+  campaign TEXT,                      -- as it was when the post went out
+  public INTEGER,
+  found INTEGER NOT NULL DEFAULT 0,   -- the platform has shown it to us at least once
+  problem TEXT,
+  noted INTEGER NOT NULL DEFAULT 0,   -- the owner has seen the problem
+  submitted TEXT
 );
 """
 
@@ -144,4 +173,5 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA + POSTS)
     _upgrade(conn)
+    conn.executescript(WATCH)  # after the upgrade, which may rebuild the posts these point to
     return conn

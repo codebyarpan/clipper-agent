@@ -68,3 +68,15 @@ def test_an_answer_that_cannot_be_used_is_a_failure(answer):
 
 def test_nothing_worth_clipping_is_a_fair_answer():
     assert choose() == []
+
+
+def test_claude_is_told_how_earlier_clips_did_only_when_that_is_known():
+    def asked(history):
+        seen = []
+        def run(name, *args, stdin="", **kw):
+            seen.append(json.loads(stdin)["message"]["content"][0]["text"])
+            return json.dumps({"type": "result", "is_error": False, "structured_output": {"picks": []}})
+        picker.Picker(run=run).pick("A stream", "twitch.tv/a", M, SPEECH, history)
+        return seen[0]
+    assert "<history>\nDid well: x\n</history>" in asked("Did well: x")
+    assert "<history>" not in asked("")

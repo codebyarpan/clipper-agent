@@ -12,9 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, urlsplit
-from zoneinfo import ZoneInfo
 
-from . import accounts, clips, db, editor, finder, posting, schedule
+from . import accounts, clips, db, editor, finder, learning, links, posting, schedule, stats
 from . import youtube as youtube_words
 from .director import Director
 from .keys import Keychain, NotSaved
@@ -23,11 +22,11 @@ from .meta import SCOPES as META_PERMISSIONS
 from .meta import Meta
 from .picker import Picker
 from .render import Render
+from .schedule import HOME
 from .speaker import Speaker
 from .twitch import Twitch
 from .youtube import YouTube
 
-HOME = ZoneInfo("Asia/Kolkata")
 SHOWN_AT_ONCE = 12
 NAMES = {"instagram": "Instagram", "youtube": "YouTube", "facebook": "Facebook"}
 FLAG_TEXT = {"slur": "Contains a slur. Listen before you approve."}
@@ -37,7 +36,17 @@ LOOK_EVERY = timedelta(minutes=30)
 GO_TO = {"/approve": "/#approve", "/reject": "/#approve", "/google-app": "/#accounts", "/meta-app": "/#accounts",
          "/live-on": "/#accounts", "/live-off": "/#accounts", "/switch-off": "/#accounts",
          "/look": "/#streams", "/add-source": "/#streams", "/remove-source": "/#streams", "/find-again": "/#streams",
-         "/keep-moment": "/#moments", "/drop-moment": "/#moments", "/make-again": "/#approve", "/rules": "/#accounts"}
+         "/keep-moment": "/#moments", "/drop-moment": "/#moments", "/make-again": "/#approve", "/rules": "/#accounts",
+         "/check-views": "/#views", "/submitted": "/#links", "/put-back": "/#links", "/no-links": "/#links", "/want-links": "/#links", "/add-link": "/#links"}
+# The page works without this. It only saves selecting the links by hand.
+SCRIPT = b"""document.addEventListener("click", async e => {
+  const from = e.target.dataset && document.getElementById(e.target.dataset.copy);
+  if (!from) return;
+  from.select();
+  try { await navigator.clipboard.writeText(from.value); e.target.textContent = "Copied"; }
+  catch { e.target.textContent = "Selected. Press Command+C"; }
+});
+"""
 GOOGLE_STEPS = (
     '<ol><li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer">'
     "Google's quick setup</a>, signed in as the Google account that owns the channel. Make a <b>Desktop app</b> client.</li>"
@@ -72,7 +81,7 @@ textarea{min-height:74px;resize:vertical}textarea[name=title]{min-height:62px}te
 button{font:inherit;font-weight:600;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
 button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{color:var(--stop);border-color:var(--stop)}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--go);outline-offset:2px}
-.tick input{width:auto}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
+.tick input{width:auto}.group{margin-bottom:12px}.buttons{display:flex;gap:10px;flex-wrap:wrap}.views>*{margin-bottom:12px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line)}
 th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:var(--soft)}td.wide{white-space:normal;min-width:220px}
 code{overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer;font-weight:600}details form{max-width:520px;margin-top:12px}footer{margin-top:44px;font-size:13px;color:var(--soft)}a{color:inherit}
 """
@@ -81,6 +90,10 @@ code{overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer;font-
 def show_time(at: str) -> str:
     t = datetime.fromisoformat(at).astimezone(HOME)
     return t.strftime("%a %-d %b, %-I:%M") + t.strftime("%p").lower()
+
+
+def _count(n: int | None) -> str:
+    return "–" if n is None else f"{n:,}"
 
 
 class View:
@@ -111,14 +124,13 @@ class View:
         body.append(f'<p class="note">Scheduled posting is on for {live} account{"s" if live != 1 else ""}. Clips go out '
                     'while Clipper is running and the Mac is awake.</p>' if live else
                     '<p class="note">Scheduled posting is off for every account, so nothing goes out by itself.</p>')
-        body += [self.needs_you(sets), self.moments(), self.editing(), self.to_approve(sets), self.coming_up(), self.posted(), self.streams(sets),
-                 self.account_table(sets),
-                 self.add_set(), self.app_details()]
+        body += [self.needs_you(sets), self.moments(), self.editing(), self.to_approve(sets), self.coming_up(), self.links(), self.posted(), self.views(), self.streams(sets),
+                 self.account_table(sets), self.report_warning(sets), self.add_set(), self.app_details()]
         return self.wrap("".join(body))
 
     def wrap(self, body: str) -> str:
         return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Clipper</title>'
-                f'<meta name="viewport" content="width=device-width,initial-scale=1"><style>{STYLE}</style></head>'
+                f'<meta name="viewport" content="width=device-width,initial-scale=1"><style>{STYLE}</style><script src="/page.js" defer></script></head>'
                 f'<body><main>{body}<footer>Clip making is based on SupoClip. '
                 '<a href="https://github.com/FujiwaraChoki/supoclip">Original repository</a> · '
                 '<a href="https://www.supoclip.com/">Official website</a></footer></main></body></html>')
@@ -164,6 +176,13 @@ class View:
                 rows.append(f'<div class="row"><p><b class="warn">Not posted to {where}:</b> {title}. '
                             f'{escape(p["error"] or "")}</p>'
                             + (self.button("/try-again", "Try again", id=p["id"]) if p["state"] == "failed" else "") + "</div>")
+        for n in stats.notes(self.conn):
+            rows.append(f'<div class="row"><p><b class="warn">{NAMES[n["platform"]]}, {escape(n["title"])}:</b> {escape(n["problem"])}</p>'
+                        + self.button("/noted", "OK, seen", id=n["id"]) + "</div>")
+        for g in links.ready(self.conn):
+            count = len(g["posts"])
+            rows.append(f'<div class="row"><p><b>{count} link{"s" if count != 1 else ""} ready for {escape(g["campaign"])}</b></p>'
+                        '<a href="#links">Open the list</a></div>')
         for m in editor.in_progress(self.conn):
             if m["edit"] == "failed":
                 rows.append(f'<div class="row"><p><b class="warn">Could not be edited:</b> {escape(m["title"])}. '
@@ -276,19 +295,82 @@ class View:
             f'<div class="scroll"><table><tr><th>When</th><th>Set</th><th>Platform</th><th>Clip</th></tr>{rows}</table></div>'
             if rows else '<p class="soft">Nothing scheduled. Approve a clip in a set that is switched on.</p>')
 
+    def links(self) -> str:
+        """What to hand in to each campaign. The owner does that by hand, because campaign sites don't allow bots."""
+        groups, before, quiet = links.ready(self.conn), links.done(self.conn), links.quiet(self.conn)
+        if not (groups or before or quiet):
+            return ""
+        body = ""
+        for n, g in enumerate(groups):
+            known, unknown = ([p for p in g["posts"] if bool(p["url"]) == has] for has in (True, False))
+            rows = "".join(f'<tr><td class="wide">{escape(p["title"])}</td><td>{NAMES[p["platform"]]} @{escape(p["handle"])}</td><td>{show_time(p["at"])}</td>'
+                           f'<td>{_count(p["views"])}</td></tr>' for p in known)
+            missing = "".join(f'<p>No link came back for <b>{escape(p["title"])}</b> on {NAMES[p["platform"]]}.</p>' + self.form(
+                "/add-link", f'<input type="hidden" name="id" value="{p["id"]}"><input name="link" required aria-label="Link to {escape(p["title"])}" '
+                'placeholder="Paste the post\'s link"><button>Save</button>', inline=True) for p in unknown)
+            body += f'<div class="card group"><h3>{escape(g["campaign"])}</h3>' + (
+                f'<div class="scroll"><table><tr><th>Clip</th><th>Account</th><th>Posted</th><th>Views</th></tr>{rows}</table></div>'
+                f'<textarea id="links-{n}" readonly aria-label="Links for {escape(g["campaign"])}">{escape(chr(10).join(p["url"] for p in known))}</textarea>'
+                f'<div class="buttons"><button data-copy="links-{n}">Copy links</button>'
+                + self.button("/submitted", "I submitted these", "go", ids=",".join(str(p["id"]) for p in known)) + "</div>" if known else "") + missing + self.button(
+                "/no-links", "This one needs no links", campaign=g["campaign"]) + "</div>"
+        old = "".join(f'<div class="row"><p>{escape(p["title"])}<br><span class="soft">{NAMES[p["platform"]]} @{escape(p["handle"])}, {escape(p["campaign"] or "")}</span></p>'
+                      + self.button("/put-back", "Put back", id=p["id"]) + "</div>" for p in before)
+        return ('<h2 id="links">Links for campaigns</h2>' + (body or '<p class="soft">Nothing to submit right now.</p>')
+                + (f"<details><summary>Already submitted</summary>{old}</details>" if old else "")
+                + "".join(f'<div class="row"><p class="soft">{escape(c)} needs no links</p>' + self.button("/want-links", "Ask again", campaign=c) + "</div>" for c in quiet))
+
     def posted(self) -> str:
         rows = ""
-        for p in self.conn.execute("SELECT p.*, a.handle, c.title FROM posts p JOIN accounts a ON a.id = p.account_id "
-                                   "JOIN clips c ON c.id = p.clip_id WHERE p.state IN ('posted', 'posting') "
-                                   "ORDER BY p.state, p.at DESC LIMIT 10"):
+        for p in self.conn.execute("SELECT p.*, a.handle, c.title, w.problem, w.public, r.views, r.likes, r.comments FROM posts p "
+                                   "JOIN accounts a ON a.id = p.account_id JOIN clips c ON c.id = p.clip_id "
+                                   "LEFT JOIN post_watch w ON w.post_id = p.id LEFT JOIN readings r ON r.post_id = p.id "
+                                   "AND r.day = (SELECT max(day) FROM readings WHERE post_id = p.id) "
+                                   "WHERE p.state IN ('posted', 'posting') ORDER BY p.state, p.at DESC LIMIT 30"):
             link = "Sending now. Reload to check." if p["state"] == "posting" else "Posted"
             if (p["url"] or "").startswith("https://"):
                 link = f'<a href="{escape(p["url"])}" target="_blank" rel="noreferrer">Open the post</a>'
             when = "Now" if p["state"] == "posting" else show_time(p["at"])
+            extra = f'<br><span class="warn">{escape(p["problem"])}</span>' if p["problem"] else \
+                '<br><span class="soft">Private</span>' if p["public"] == 0 else ""
             rows += (f'<tr><td>{when}</td><td>{NAMES[p["platform"]]} @{escape(p["handle"])}</td>'
-                     f'<td class="wide">{escape(p["title"])}</td><td>{link}</td></tr>')
+                     f'<td class="wide">{escape(p["title"])}{extra}</td><td>{_count(p["views"])}</td><td>{_count(p["likes"])}</td>'
+                     f'<td>{_count(p["comments"])}</td><td>{link}</td></tr>')
         return ('<h2 id="posted">Posted</h2><div class="scroll"><table><tr><th>When</th><th>Account</th><th>Clip</th>'
-                f'<th>Link</th></tr>{rows}</table></div>') if rows else ""
+                f'<th>Views</th><th>Likes</th><th>Comments</th><th>Link</th></tr>{rows}</table></div>') if rows else ""
+
+    def views(self) -> str:
+        if not self.conn.execute("SELECT 1 FROM posts WHERE state = 'posted' LIMIT 1").fetchone():
+            return ""
+        last = self.conn.execute("SELECT max(day) AS day FROM readings").fetchone()["day"]
+        body = "".join(f'<p class="warn">{NAMES[t["platform"]]} @{escape(t["handle"])}: {escape(t["problem"])} '
+                       f'{"Tries again at " + show_time(t["again"]) if t["again"] else "Tries again tomorrow"}.</p>' for t in stats.troubles(self.conn))
+        value, count = stats.middle(self.conn, self.now)
+        if count:
+            body += (f'<p><b>Middle clip: {value:,} views</b>, from {count} clip{"s" if count != 1 else ""} at least {stats.AGE} days old. '
+                     '<span class="soft">After two weeks, 1,000 or more means grow, and under 300 means rethink.</span></p>')
+        days = [(self.now.astimezone(HOME) - timedelta(days=n)).strftime("%a %-d") for n in range(6, -1, -1)]
+        rows = "".join(f'<tr><td>{NAMES[a["platform"]]} @{escape(a["handle"])}</td>' + "".join(f"<td>{v:,}</td>" for v in a["days"])
+                       + f'<td><b>{a["week"]:,}</b></td></tr>' for a in stats.daily(self.conn, self.now))
+        if rows:
+            body += ('<div class="scroll"><table><tr><th>Views gained</th>' + "".join(f"<th>{d}</th>" for d in days) + f"<th>7 days</th></tr>{rows}</table></div>"
+                     '<p class="soft">If Clipper was off for a day, the next day counts both.</p>')
+        for s in accounts.list_sets(self.conn):
+            found = learning.ranked(self.conn, s["id"])
+            if found:
+                body += (f'<p><b>{escape(s["name"])}</b>, best so far: {escape(found[0]["title"])} ({found[0]["times"]:.1f} times the usual views). '
+                         f'Weakest: {escape(found[-1]["title"])}. <span class="soft">Claude sees this when it picks the next moments.</span></p>')
+        read = f"Last read on {datetime.fromisoformat(last).strftime('%a %-d %b')}. " if last else "Not read yet. "
+        return ('<h2 id="views">Views</h2><div class="row"><p class="soft">' + read + "Read once a day. Instagram's can be two days behind.</p>"
+                + self.button("/check-views", "Check now") + f'</div><div class="views">{body}</div>')
+
+    def report_warning(self, sets: list[dict]) -> str:
+        """YouTube strikes and warning emails can't be read by an app like this one."""
+        choices = "".join(f'<option value="{a["id"]}">{NAMES[a["platform"]]} @{escape(a["handle"])}</option>' for s in sets for a in s["accounts"])
+        return "<details><summary>I got a warning or strike</summary>" + self.form(
+            "/report-warning", '<p class="soft">Clipper sees removed and blocked videos, but not strikes or warning emails. Saving one here pauses '
+            f'every account on that platform.</p><label>Account<select name="id">{choices}</select></label>'
+            '<label>What it said<input name="text" required></label><button class="stop">Pause that platform</button>') + "</details>" if choices else ""
 
     def sign_in(self, a: dict) -> str:
         app = "google" if a["platform"] == "youtube" else "meta"
@@ -309,31 +391,33 @@ class View:
             return f'<span class="warn">{escape(a["problem"])}</span>', self.sign_in(a)
         if not on:
             return "Signed in", "Switch this set on, under Needs you"
+        low = '<br><span class="warn">Low reach: the last few posts did far worse than before</span>' if stats.low_reach(self.conn, a["id"]) else ""
         if a["live"]:
-            return "Posting on schedule", self.button("/live-off", "Stop scheduled posting", id=a["id"])
+            return "Posting on schedule" + low, self.button("/live-off", "Stop scheduled posting", id=a["id"])
         following = self.conn.execute("SELECT id FROM posts WHERE account_id = ? AND state = 'scheduled' ORDER BY at LIMIT 1",
                                       (a["id"],)).fetchone()
         test = f'<a href="/test/{following["id"]}">Post a test clip…</a>' if following else "Approve a clip to test with"
         if a["tested"]:
-            return "Tested, waiting for you", self.button("/live-on", "Start scheduled posting", id=a["id"])
+            return "Tested, waiting for you" + low, self.button("/live-on", "Start scheduled posting", id=a["id"])
         return "Signed in, not tested", test
 
     def account_table(self, sets: list[dict]) -> str:
-        rows = ""
+        rows, week = "", {a["id"]: a["week"] for a in stats.daily(self.conn, self.now)}
         for s in sets:
             switch = self.button("/switch-off", "Switch off set", id=s["id"]) if s["on"] else '<br><span class="soft">Switched off</span>'
             first = (f'<td class="wide" rowspan="{max(1, len(s["accounts"]))}"><b>{escape(s["name"])}</b><br>'
                      f'<span class="soft">{escape(s["permission"] or "No permission recorded")}</span>{switch}</td>')
             if not s["accounts"]:
-                rows += f'<tr>{first}<td colspan="3" class="soft">No accounts yet</td></tr>'
+                rows += f'<tr>{first}<td colspan="4" class="soft">No accounts yet</td></tr>'
             for a in s["accounts"]:
                 state, action = self.account_row(a, s["on"])
-                rows += (f'<tr>{first}<td>{NAMES[a["platform"]]}<br>@{escape(a["handle"])}</td><td class="wide">{state}</td>'
+                rows += (f'<tr>{first}<td>{NAMES[a["platform"]]}<br>@{escape(a["handle"])}</td><td>{_count(week.get(a["id"]))}</td>'
+                         f'<td class="wide">{state}</td>'
                          f'<td>{action}</td></tr>')
                 first = ""
         rules = "".join(self.rules(s) for s in sets)
         return '<h2 id="accounts">Accounts</h2>' + (
-            f'<div class="scroll"><table><tr><th>Set</th><th>Account</th><th>Status</th><th>Next step</th></tr>{rows}</table></div>'
+            f'<div class="scroll"><table><tr><th>Set</th><th>Account</th><th>7-day views</th><th>Status</th><th>Next step</th></tr>{rows}</table></div>'
             if rows else '<p class="soft">No account sets yet. Add the first one below.</p>') + rules
 
     def rules(self, s: dict) -> str:
@@ -430,6 +514,20 @@ def act(conn: sqlite3.Connection, path: str, f: dict[str, str]) -> str | None:
         return editor.leave_out(conn, number)
     if path == "/make-again":
         return editor.change(conn, number, f.get("title", ""), f.get("opening", ""), f.get("closing", ""), f.get("whole") == "yes")
+    if path == "/noted":
+        return stats.noted(conn, number)
+    if path == "/put-back":
+        return links.put_back(conn, number)
+    if path in ("/no-links", "/want-links"):
+        return links.wants(conn, f.get("campaign", ""), path == "/want-links")
+    if path == "/add-link":
+        return links.add(conn, number, f.get("link", ""))
+    if path == "/report-warning":
+        if not f.get("text", "").strip():
+            raise ValueError("Say what the warning was.")
+        if not conn.execute("SELECT 1 FROM accounts WHERE id = ?", (number,)).fetchone():
+            raise accounts.NotAllowed("No such account.")
+        return accounts.report_warning(conn, number, f["text"].strip())
     if path == "/rules":
         longest = int(f["longest"]) if f.get("longest", "").isdecimal() else 0
         return accounts.set_rules(conn, number, f.get("tags", ""), f.get("voice") == "yes", longest, f.get("avoid", ""))
@@ -480,6 +578,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._from_this_mac():
             return
+        if self.path == "/page.js":
+            return self._send(200, SCRIPT, "text/javascript; charset=utf-8")
         video = re.fullmatch(r"/(video|moment)/(\d+)", self.path)
         test = re.fullmatch(r"/test/(\d+)", self.path)
         back = re.fullmatch(r"/signed-in/(youtube|meta)", urlsplit(self.path).path)
@@ -586,6 +686,8 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.db_path, self.clock, self.keys, self.youtube, self.meta = db_path, clock, keys, youtube, meta
         self.poster = posting.Poster({"youtube": youtube, "instagram": meta.instagram, "facebook": meta.facebook})
+        self.checker = stats.Checker(self.poster.senders)
+        self.check_asked, self.check_wake = threading.Event(), threading.Event()
         self.find, self.asked, self.looked, self.wake = find, set(), None, threading.Event()
         self.edit, self.edit_wake = edit, threading.Event()
         self.key = secrets.token_urlsafe(24)
@@ -631,6 +733,12 @@ class Server(ThreadingHTTPServer):
             self.asked.add(number)
             self.wake.set()
             return True, "Looking for new streams. A long one can take a while. Reload to see how far it is."
+        if path == "/check-views":
+            self.check_asked.set()
+            self.check_wake.set()
+            return True, "Reading the numbers. Reload in a few seconds."
+        if path == "/submitted":
+            return True, links.submit(conn, [int(n) for n in f.get("ids", "").split(",") if n.isdecimal()], self.clock())
         if path == "/settle":
             return True, posting.settle(conn, number, f.get("there") == "yes", self.clock())
         if path == "/try-again":
@@ -707,6 +815,27 @@ class Server(ThreadingHTTPServer):
                 conn.close()
             time.sleep(every)
 
+    # ------------------------------------------------------------ views and warnings
+    def check_once(self) -> None:
+        asked = self.check_asked.is_set()
+        self.check_asked.clear()
+        conn = db.connect(self.db_path)
+        try:
+            self.checker.check(conn, self.clock(), everything=asked)
+        finally:
+            conn.close()
+
+    def check_safely(self) -> None:
+        try:
+            self.check_once()
+        except Exception as e:  # one bad check must not end the checking
+            self.message = f"Reading the numbers hit a problem ({type(e).__name__}). It tries again in 10 minutes."
+
+    def run_checker(self, every: float = 600) -> None:
+        while True:
+            self.check_wake.clear()
+            self.check_safely()
+            self.check_wake.wait(every)
 
     # ------------------------------------------------------------ finding
     def find_once(self) -> None:

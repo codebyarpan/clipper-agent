@@ -116,7 +116,8 @@ def test_refusals_are_told_apart(mt, platform, video, code, kind):
 def test_sign_in_page_asks_for_posting_only(mt):
     q = {k: v[0] for k, v in parse_qs(urlsplit(mt.sign_in_url("http://localhost:1/x", "st")).query).items()}
     assert q["client_id"] == "77" and q["state"] == "st"
-    assert set(q["scope"].split(",")) == {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish"}
+    assert set(q["scope"].split(",")) == {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish",
+                                           "instagram_manage_insights", "read_insights"}
     mt.keys.put("meta-app", {"id": "77", "secret": "s3", "config": "555"})
     q = {k: v[0] for k, v in parse_qs(urlsplit(mt.sign_in_url("http://localhost:1/x", "st")).query).items()}
     assert q["config_id"] == "555" and "scope" not in q
@@ -133,3 +134,58 @@ def test_one_sign_in_finds_every_page_and_instagram_account(mt, platform):
         meta.Found("facebook", "pg1", ("aclips", "A Clips"), {"token": "t1"}),
         meta.Found("instagram", "ig1", ("a_clips",), {"token": "t1"})]
     assert platform.calls("GET", f"{V}/me/accounts")[0]["headers"]["authorization"] == "Bearer long"
+
+
+def insights(**values):
+    return (200, {"data": [{"name": k, "period": "lifetime", "values": [{"value": v}]} for k, v in values.items()]})
+
+
+GONE = (400, {"error": {"code": 100, "error_subcode": 33, "message": "Object with ID 'x' does not exist"}})
+
+
+def test_instagram_views(mt, platform):
+    platform.on("GET", f"{V}/m1/insights", insights(views=900, likes=20, comments=3))
+    platform.on("GET", f"{V}/m1", (200, {"id": "m1"}))
+    v = mt.instagram.stats("ig1", ["m1"])["m1"]
+    assert (v.views, v.likes, v.comments, v.public, v.trouble) == (900, 20, 3, True, None)
+    assert platform.calls("GET", f"{V}/m1/insights")[0]["query"]["metric"] == "views,likes,comments"
+
+
+def test_instagram_totals_in_the_other_shape_are_read_and_no_data_is_unknown(mt, platform):
+    platform.on("GET", f"{V}/m1/insights", (200, {"data": [{"name": "views", "total_value": {"value": 5}}]}))
+    platform.on("GET", f"{V}/m2/insights", (200, {"data": []}))
+    for m in ("m1", "m2"):
+        platform.on("GET", f"{V}/{m}", (200, {"id": m}))
+    seen = mt.instagram.stats("ig1", ["m1", "m2"])
+    assert (seen["m1"].views, seen["m1"].likes, seen["m2"].views) == (5, None, None)
+
+
+def test_facebook_views_and_likes(mt, platform):
+    platform.on("GET", f"{V}/v1/video_insights", insights(fb_reels_total_plays=70, post_video_likes_by_reaction_type={"REACTION_LIKE": 4, "REACTION_LOVE": 2}))
+    v = mt.facebook.stats("pg1", ["v1"])["v1"]
+    assert (v.views, v.likes, v.comments, v.public, v.trouble) == (70, 6, None, True, None)
+
+
+def test_a_copyright_match_is_reported(mt, platform):
+    platform.on("GET", f"{V}/v1/video_insights", insights(fb_reels_total_plays=1))
+    platform.on("GET", f"{V}/v1", (200, {"copyright_check_information": {"status": {"status": "complete", "matches_found": True}}}))
+    v = mt.facebook.stats("pg1", ["v1"])["v1"]
+    assert "copyright" in v.trouble and not v.warning
+
+
+def test_one_missing_or_refused_reel_does_not_hide_the_others(mt, platform):
+    platform.on("GET", f"{V}/m1", GONE)
+    platform.on("GET", f"{V}/m2", (200, {"id": "m2"}))
+    platform.on("GET", f"{V}/m2/insights", (400, {"error": {"code": 10, "message": "Not enough viewers"}}))
+    platform.on("GET", f"{V}/m3", (200, {"id": "m3"}))
+    platform.on("GET", f"{V}/m3/insights", insights(views=8))
+    seen = mt.instagram.stats("ig1", ["m1", "m2", "m3"])
+    assert seen["m1"].gone and "Not enough viewers" in seen["m2"].unread and seen["m2"].public and seen["m3"].views == 8
+
+
+@pytest.mark.parametrize("code, kind", [(190, "sign_in"), (368, "warning"), (4, "retry")])
+def test_what_concerns_the_whole_account_stops_the_look(mt, platform, code, kind):
+    platform.on("GET", f"{V}/m1", (400, {"error": {"code": code, "message": "x"}}))
+    with pytest.raises(NotPosted) as e:
+        mt.instagram.stats("ig1", ["m1"])
+    assert getattr(e.value, kind)
